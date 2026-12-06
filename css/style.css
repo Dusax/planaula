@@ -341,3 +341,32 @@ body.sem-sessao .nav, body.sem-sessao .usuario, body.sem-sessao .menu-btn, body.
   .item-hora { flex-direction: row; gap: .5rem; align-items: baseline; }
   .sair { margin-left: 0; }
 }
+
+/* ajustes de layout no computador (telas a partir de 761px) */
+@media (min-width: 761px) {
+  /* telas largas: mais espaço para o calendário; nome do professor só aparece quando cabe na mesma linha */
+  .topo-inner, main { max-width: 1400px; }
+  .usuario { white-space: nowrap; }
+  /* semana: hora, escola e turma na mesma linha; título do plano embaixo */
+  .cal-semana .chip { display: block; }
+  .cal-semana .chip-txt { display: inline; }
+  .cal-semana .chip small { display: inline-block; margin-top: .15rem; }
+  /* busca de planos: o texto de exemplo cabe inteiro */
+  .filtros input[type="search"] { width: 20rem; }
+  /* edição do plano: cabeçalho alinhado à largura do formulário */
+  .cab-pagina:has(+ #sug-desc), #sug-desc { max-width: 860px; }
+}
+@media (min-width: 1200px) { .topo-inner, main { padding-left: 2rem; padding-right: 2rem; } .topo-inner { flex-wrap: nowrap; } .nav a { white-space: nowrap; } }
+@media (max-width: 1499px) { .usuario { display: none; } }
+/* slides na edição do plano */
+.anexos > legend { float: left; width: 100%; margin-bottom: .5rem; }
+.anexos > legend + * { clear: both; }
+.anexos .dica, .anexos .miniaturas li { font-weight: 400; }
+.anexos > .btn, .anexos > .arquivo { align-self: flex-start; }
+.miniaturas.editaveis .mini-rem { margin-top: auto; }
+/* respiro entre blocos */
+form + .dica { margin-top: .75rem; }
+.sobretitulo + .grade-2 { margin-top: .75rem; }
+/* feriados passados: texto mais claro sem apagar as etiquetas */
+.tabela-feriados tr.passado { opacity: 1; }
+.tabela-feriados tr.passado th, .tabela-feriados tr.passado td { color: #5b6373; }
