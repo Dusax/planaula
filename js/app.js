@@ -807,7 +807,10 @@
 
   /* ---------- login (apenas visual: não há autenticação nem senha guardada) ---------- */
   const SESSAO = 'planaula-sessao';
-  const logado = () => sessionStorage.getItem(SESSAO) === '1';
+  // Tela de login desativada por enquanto. Mude para true para exigir login de novo (o código abaixo continua pronto).
+  const EXIGIR_LOGIN = false;
+  const logado = () => !EXIGIR_LOGIN || sessionStorage.getItem(SESSAO) === '1';
+  if (!EXIGIR_LOGIN) document.getElementById('sair').style.display = 'none';
   function viewLogin() {
     document.body.classList.add('sem-sessao');
     render('Entrar', `

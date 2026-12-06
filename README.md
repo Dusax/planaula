@@ -1,22 +1,27 @@
 # PlanAula
 
-Protótipo de uma plataforma web para professores de qualquer nível de ensino organizarem o cronograma, os planos de aula, a frequência e o diário de classe.
+Plataforma web para professores organizarem o cronograma, os planos de aula, a frequência e o diário de classe. Os dados iniciais são de um professor de Computação do Ensino Médio, com planos alinhados às habilidades de Computação da BNCC (EM13CO01 a EM13CO26).
+
+Site: https://dusax.github.io/planaula/
 
 Projeto da disciplina Desenvolvimento de Software Educacional (UFRPE).
 
-## O que tem no protótipo
+## Funções
 
-- **Calendário** com visão mensal e semanal, filtro por turma e lista das próximas aulas.
-- **Planos de aula** com objetivo, conteúdo, metodologia, recursos, avaliação e duração. Slides anexados aparecem como miniaturas (imagens de exemplo) e podem ser ampliados.
-- **Lista de frequência** por aula (presente ou falta), com exportação em CSV (separador `;`, UTF-8) pensando na importação no sistema da rede de ensino.
+- **Calendário** com visões diária, semanal e mensal, filtro por turma e lista das próximas aulas.
+- **Feriados**: nacionais, pontos facultativos, Dia do Professor (feriado escolar) e datas da educação, mais os feriados estaduais do estado escolhido (padrão: Pernambuco). Datas móveis são calculadas a partir da Páscoa (`js/feriados.js`).
+- **Folgas, férias e recesso** cadastrados na agenda. Aulas que caem nesses dias ou em feriados ficam marcadas para remarcar; dá para remarcar uma aula ou reorganizar o cronograma da turma (os planos avançam para as próximas aulas válidas).
+- **Planos de aula** com objetivo, conteúdo, metodologia, recursos, avaliação, duração e habilidades da BNCC. Cada plano inicial tem uma apresentação real em `slides/` (PDF e imagens das páginas). Também é possível anexar um PDF ou imagens do computador; as páginas são renderizadas no navegador com o pdf.js (`js/vendor/pdfjs`).
+- **Lista de frequência** por aula (presente ou falta), com exportação em CSV (separador `;`, UTF-8) para importar no sistema da rede de ensino.
 - **Diário de aula** com os campos fixos "conteúdo cumprido" (tudo, parte, nada) e "a turma absorveu" (bem, médio, mal), mais anotações livres.
 - Botão opcional **Sugerir plano**, que só preenche campos vazios com um modelo fixo. Não há IA conectada.
+- **Tela de login** do professor (só visual, sem autenticação real). Está desativada: para ativar, mude `EXIGIR_LOGIN` para `true` em `js/app.js`.
 
 ## Limites
 
-- Todos os dados são fictícios e ficam no `localStorage` do navegador. Não há backend nem login.
-- Anexar um PDF ou imagem gera miniaturas de exemplo; o arquivo não é lido nem enviado.
-- Na versão real, a frequência envolve dados pessoais de alunos (muitas vezes menores), o que exige atenção à LGPD, em especial ao art. 14.
+- Não há backend. Os dados ficam no `localStorage` do navegador, e os PDFs anexados no IndexedDB. Nomes de alunos são inventados.
+- PowerPoint precisa ser exportado como PDF antes de anexar.
+- Numa versão com dados reais, a frequência envolve dados pessoais de alunos (muitas vezes menores), o que exige atenção à LGPD, em especial ao art. 14.
 
 ## Acessibilidade
 
