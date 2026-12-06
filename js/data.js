@@ -25,9 +25,17 @@
   }
   TURMAS.forEach((t, i) => { t.alunos = alunosDa(i, 12 + i); });
 
+  const TEMAS = [['#1f4e79', '#dbe9f6'], ['#7a3e00', '#fbe8d3'], ['#20603d', '#dcf1e4'], ['#5b2a86', '#ece0f7']];
+  const TITULOS = ['Introdução', 'Conceitos-chave', 'Exemplo prático', 'Exercícios', 'Resumo'];
+  /* Miniatura fictícia de slide (SVG gerado no navegador). tema 1–4, pagina 1–5. */
+  function slideSrc(tema, pagina) {
+    const [fg, bg] = TEMAS[(tema - 1) % 4]; const i = (pagina - 1) % 5;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect width="320" height="180" fill="${bg}"/><rect width="320" height="34" fill="${fg}"/><text x="14" y="23" font-family="Arial" font-size="15" font-weight="bold" fill="#fff">${TITULOS[i]}</text><rect x="14" y="52" width="${180 - i * 12}" height="9" rx="3" fill="${fg}" opacity=".55"/><rect x="14" y="70" width="${150 + i * 8}" height="9" rx="3" fill="${fg}" opacity=".35"/><rect x="14" y="88" width="120" height="9" rx="3" fill="${fg}" opacity=".35"/><rect x="214" y="50" width="92" height="70" rx="6" fill="${fg}" opacity=".18"/><circle cx="260" cy="85" r="${14 + i * 2}" fill="${fg}" opacity=".45"/><text x="300" y="168" font-family="Arial" font-size="11" fill="${fg}" text-anchor="end">${i + 1}/5</text></svg>`;
+    return 'data:image/svg+xml,' + encodeURIComponent(svg);
+  }
+
   function slides(tema, n) {
-    const titulos = ['Introdução', 'Conceitos-chave', 'Exemplo prático', 'Exercícios', 'Resumo'];
-    return Array.from({ length: n }, (_, i) => ({ src: `img/slide-${tema}-${i + 1}.svg`, titulo: titulos[i] }));
+    return Array.from({ length: n }, (_, i) => ({ src: slideSrc(tema, i + 1), titulo: TITULOS[i] }));
   }
 
   const PLANOS = [
@@ -117,6 +125,7 @@
   }
 
   window.PlanAulaDados = {
+    slideSrc,
     criar() {
       return { versao: 1, turmas: JSON.parse(JSON.stringify(TURMAS)), planos: JSON.parse(JSON.stringify(PLANOS)), aulas: gerarAulas() };
     },

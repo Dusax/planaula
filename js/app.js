@@ -1,7 +1,7 @@
 /* PlanAula — protótipo sem backend. Estado salvo no localStorage. */
 (function () {
   'use strict';
-  const CHAVE = 'planaula-v1';
+  const CHAVE = 'planaula-v2';
   const main = document.getElementById('conteudo');
   const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
   const DIAS_CURTOS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -226,7 +226,7 @@
           const t = turma(p.turmaId);
           const usos = db.aulas.filter(a => a.planoId === p.id).length;
           return `<li class="cartao plano-card">
-            <img class="capa" src="${p.slides[0] ? p.slides[0].src : 'img/slide-1-1.svg'}" alt="">
+            <img class="capa" src="${p.slides[0] ? p.slides[0].src : PlanAulaDados.slideSrc(1, 1)}" alt="">
             <p class="sobretitulo"><span class="bolinha cor-${t.cor}" aria-hidden="true"></span>${esc(nomeTurma(t))}</p>
             <h2><a href="#/plano/${p.id}">${esc(p.titulo)}</a></h2>
             <p class="meta">${p.duracao} min · ${p.slides.length} slides · usado em ${usos} aula(s)</p>
@@ -352,9 +352,9 @@
         if (f.name.toLowerCase().endsWith('.pdf')) {
           p.arquivo = f.name;
           const tema = 1 + Math.floor(Math.random() * 4);
-          for (let i = 1; i <= 4; i++) p.slides.push({ src: `img/slide-${tema}-${i}.svg`, titulo: `${f.name} p. ${i}` });
+          for (let i = 1; i <= 4; i++) p.slides.push({ src: PlanAulaDados.slideSrc(tema, i), titulo: `${f.name} p. ${i}` });
         } else {
-          p.slides.push({ src: `img/slide-${1 + ((p.slides.length + k) % 4)}-${1 + (k % 5)}.svg`, titulo: f.name });
+          p.slides.push({ src: PlanAulaDados.slideSrc(1 + ((p.slides.length + k) % 4), 1 + (k % 5)), titulo: f.name });
         }
       });
       desenharSlides(); toast(`${files.length} arquivo(s) anexado(s) com miniaturas de exemplo.`);
