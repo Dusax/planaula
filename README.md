@@ -14,7 +14,7 @@ Projeto da disciplina Desenvolvimento de Software Educacional (UFRPE).
 - **Planos de aula** com objetivo, conteúdo, metodologia, recursos, avaliação, duração e habilidades da BNCC. Cada plano inicial tem uma apresentação real em `slides/` (PDF e imagens das páginas). Também é possível anexar um PDF ou imagens do computador; as páginas são renderizadas no navegador com o pdf.js (`js/vendor/pdfjs`).
 - **Lista de frequência** por aula (presente ou falta), com exportação em CSV (separador `;`, UTF-8) para importar no sistema da rede de ensino.
 - **Diário de aula** com os campos fixos "conteúdo cumprido" (tudo, parte, nada) e "a turma absorveu" (bem, médio, mal), mais anotações livres.
-- Botão opcional **Sugerir plano**, que só preenche campos vazios com um modelo fixo. Não há IA conectada.
+- **Assistente** (botão no topo e atalhos nas telas). Não há IA conectada: "Sugerir plano de aula" monta a sugestão por modelo e palavras-chave, "Resumir diário" e "Analisar frequência" calculam o resultado a partir dos dados da turma, e "Gerar atividade", "Adaptar para inclusão" e "Sugerir remarcações" aparecem como "Em breve".
 - **Tela de login** do professor (só visual, sem autenticação real). Está desativada: para ativar, mude `EXIGIR_LOGIN` para `true` em `js/app.js`.
 
 ## Limites

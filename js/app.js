@@ -570,9 +570,9 @@
     render(novo ? 'Novo plano' : 'Editar plano', `
       <nav aria-label="Trilha" class="trilha"><a href="#/planos">Planos de aula</a> › ${novo ? 'Novo plano' : `<a href="#/plano/${p.id}">${esc(p.titulo)}</a> › Editar`}</nav>
       <div class="cab-pagina"><h1>${novo ? 'Novo plano de aula' : 'Editar plano de aula'}</h1>
-        <button type="button" class="btn ghost discreto" id="sugerir" aria-describedby="sug-desc">Sugerir plano</button>
+        <button type="button" class="btn ia-btn" id="sugerir" aria-describedby="sug-desc"><span aria-hidden="true">✦</span> Sugerir com IA</button>
       </div>
-      <p id="sug-desc" class="dica">Opcional. Preenche os campos vazios com um modelo pronto, que você pode editar.</p>
+      <p id="sug-desc" class="dica">Opcional. O assistente sugere objetivo, conteúdo, metodologia, recursos, avaliação e habilidades da BNCC a partir do título; você revisa antes de salvar.</p>
       <form id="f-plano" class="form-plano" novalidate>
         <div class="linha">
           <label class="campo cresce"><span>Título <span class="obrig" aria-hidden="true">*</span></span>
@@ -644,9 +644,19 @@
     });
 
     document.getElementById('sugerir').addEventListener('click', () => {
-      const f = document.getElementById('f-plano'); let n = 0;
-      Object.entries(PlanAulaDados.sugestao).forEach(([k, v]) => { if (!f[k].value.trim()) { f[k].value = v; n++; } });
-      toast(n ? `Sugestão aplicada em ${n} campo(s) vazio(s). Revise antes de salvar.` : 'Todos os campos já estão preenchidos.');
+      const f = document.getElementById('f-plano');
+      abrirAssistente('plano', {
+        turmaId: f.turmaId.value, tema: f.titulo.value.trim(),
+        aplicar: s => {
+          let n = 0;
+          if (!f.titulo.value.trim()) f.titulo.value = s.titulo;
+          f.turmaId.value = s.turmaId;
+          CAMPOS.forEach(([k]) => { if (!f[k].value.trim()) { f[k].value = s[k]; n++; } });
+          s.bncc.forEach(c => { const cb = f.querySelector(`input[name="bncc"][value="${c}"]`); if (cb) cb.checked = true; });
+          document.getElementById('n-bncc').textContent = f.querySelectorAll('input[name="bncc"]:checked').length;
+          toast(n ? `Sugestão aplicada em ${n} campo(s) vazio(s). Revise antes de salvar.` : 'Campos já preenchidos; habilidades da BNCC marcadas.');
+        }
+      });
     });
 
     document.getElementById('f-plano').addEventListener('submit', e => {
@@ -708,7 +718,7 @@
     };
     render('Frequência', `
       <div class="cab-pagina"><h1>Lista de frequência</h1>
-        <div class="acoes"><button class="btn sec" type="button" id="exportar">Exportar CSV</button></div></div>
+        <div class="acoes"><button class="btn ia-btn" type="button" id="ia-freq"><span aria-hidden="true">✦</span> Analisar com IA</button><button class="btn sec" type="button" id="exportar">Exportar CSV</button></div></div>
       ${seletorAula(a)}
       <p class="sobretitulo"><span class="bolinha cor-${t.cor}" aria-hidden="true"></span>${esc(nomeTurma(t))} · ${dataLonga(a.data)}, ${a.inicio} · <a href="#/aula/${a.id}">ver aula</a></p>
       <div class="barra-freq">
@@ -730,6 +740,7 @@
       </form>
       <p class="dica">As marcações são salvas automaticamente neste navegador. O CSV usa ponto e vírgula e codificação UTF-8, para importar depois no sistema da rede de ensino.</p>`);
     ligarSeletor('frequencia');
+    document.getElementById('ia-freq').onclick = () => abrirAssistente('frequencia', { turmaId: t.id });
     const f = document.getElementById('f-freq');
     f.addEventListener('change', e => {
       a.frequencia[e.target.name] = e.target.value; salvar();
@@ -767,7 +778,8 @@
     const radios = (nome, mapa, val) => Object.entries(mapa).map(([k, r]) =>
       `<label class="opcao"><input type="radio" name="${nome}" value="${k}" ${val === k ? 'checked' : ''} required> ${r}</label>`).join('');
     render('Diário de aula', `
-      <div class="cab-pagina"><h1>Diário de aula</h1></div>
+      <div class="cab-pagina"><h1>Diário de aula</h1>
+        <button class="btn ia-btn" type="button" id="ia-diario"><span aria-hidden="true">✦</span> Resumir com IA</button></div>
       ${seletorAula(a)}
       <p class="sobretitulo"><span class="bolinha cor-${t.cor}" aria-hidden="true"></span>${esc(nomeTurma(t))} · ${dataLonga(a.data)}, ${a.inicio} · Plano: ${p ? `<a href="#/plano/${p.id}">${esc(p.titulo)}</a>` : 'nenhum'}</p>
       <div class="grade-2">
@@ -789,6 +801,7 @@
         </section>
       </div>`);
     ligarSeletor('diario');
+    document.getElementById('ia-diario').onclick = () => abrirAssistente('diario', { turmaId: t.id });
     document.getElementById('f-diario').addEventListener('submit', e => {
       e.preventDefault();
       const f = e.target;
@@ -804,6 +817,144 @@
   function naoEncontrado() {
     render('Não encontrado', `<h1>Página não encontrada</h1><p><a href="#/calendario">Voltar ao calendário</a></p>`);
   }
+
+  /* ---------- Assistente de IA (respostas simuladas; nenhuma chamada a serviço de IA) ---------- */
+  const IA_ACOES = [
+    { id: 'plano', titulo: 'Sugerir plano de aula', desc: 'Monta um plano a partir de um tema, com habilidades da BNCC.' },
+    { id: 'diario', titulo: 'Resumir diário da turma', desc: 'Resume como as últimas aulas foram e o que retomar.' },
+    { id: 'frequencia', titulo: 'Analisar frequência', desc: 'Aponta alunos com muitas faltas na turma.' },
+    { id: 'atividade', titulo: 'Gerar atividade ou avaliação', desc: 'Exercícios e rubrica a partir do plano.', breve: true },
+    { id: 'inclusao', titulo: 'Adaptar plano para inclusão', desc: 'Sugestões de acessibilidade e adaptação curricular.', breve: true },
+    { id: 'remarcar', titulo: 'Sugerir remarcações', desc: 'Propõe novas datas para aulas em feriados e folgas.', breve: true }
+  ];
+  const BNCC_PALAVRAS = [
+    [/rede|internet|protocolo|ip\b/i, 'EM13CO07'], [/segur|senha|privacid|golpe|phishing/i, 'EM13CO08'],
+    [/dado|planilha|gráfico|estat/i, 'EM13CO12'], [/\bia\b|intelig|aprendizado de máquina|machine/i, 'EM13CO10'],
+    [/binár|bit|byte|ascii|represent/i, 'EM13CO13'], [/fake|desinform|notícia|checag/i, 'EM13CO14'],
+    [/robô|robót|arduino/i, 'EM13CO16'], [/efici|busca|ordena|complexid/i, 'EM13CO03'],
+    [/python|program|algorit|lógica|função|laço|repeti/i, 'EM13CO02']
+  ];
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+
+  function iaRespostaPlano(tema, turmaId) {
+    const t = turma(turmaId);
+    const tm = tema[0].toLowerCase() + tema.slice(1);
+    const codigos = [...new Set(BNCC_PALAVRAS.filter(([re]) => re.test(tema)).map(([, c]) => c))].slice(0, 2);
+    if (!codigos.length) codigos.push('EM13CO02');
+    return {
+      turmaId, titulo: tema[0].toUpperCase() + tema.slice(1), duracao: 50, bncc: codigos,
+      objetivo: `Ao final da aula, a turma do ${t.nome} deverá explicar com as próprias palavras o que é ${tm} e aplicar o conceito em uma situação do cotidiano escolar.`,
+      conteudo: `Conceitos centrais de ${tm}; exemplos do dia a dia; vocabulário técnico básico; relação com o que a turma já estudou.`,
+      metodologia: `1. Pergunta disparadora sobre ${tm} (5 min). 2. Exposição dialogada curta com slides (10 min). 3. Atividade em duplas, desplugada ou no laboratório (25 min). 4. Socialização e pergunta de saída (10 min).`,
+      recursos: 'Projetor, slides, laboratório de informática ou celulares, folha de atividade impressa.',
+      avaliacao: 'Observação durante a atividade em duplas e pergunta de saída individual sobre o conceito central.'
+    };
+  }
+
+  function iaResumoDiario(turmaId) {
+    const t = turma(turmaId);
+    const regs = aulasOrdenadas().filter(a => a.turmaId === turmaId && a.diario).slice(-8);
+    if (!regs.length) return `<p>Ainda não há registros de diário para ${esc(nomeTurma(t))}.</p>`;
+    const cont = (campo, v) => regs.filter(a => a.diario[campo] === v).length;
+    const retomar = regs.filter(a => a.diario.cumprido !== 'tudo' || a.diario.absorveu === 'mal');
+    const notas = [...new Set(regs.filter(a => a.diario.notas).map(a => a.diario.notas))].slice(-3);
+    const geral = cont('absorveu', 'bem') >= regs.length / 2 ? 'A turma tem acompanhado bem o conteúdo' : 'A turma mostra dificuldade em parte do conteúdo';
+    return `<p><strong>${geral}</strong> nas últimas ${regs.length} aulas registradas (${dataCurta(regs[0].data)} a ${dataCurta(regs[regs.length - 1].data)}).</p>
+      <ul>
+        <li>Conteúdo cumprido: tudo em ${cont('cumprido', 'tudo')}, parte em ${cont('cumprido', 'parte')}, nada em ${cont('cumprido', 'nada')}.</li>
+        <li>A turma absorveu: bem em ${cont('absorveu', 'bem')}, médio em ${cont('absorveu', 'medio')}, mal em ${cont('absorveu', 'mal')}.</li>
+      </ul>
+      ${retomar.length ? `<p><strong>Para retomar:</strong></p><ul>${retomar.map(a => { const p = plano(a.planoId); return `<li>${dataCurta(a.data)}: ${esc(p ? p.titulo : 'aula sem plano')} (conteúdo cumprido: ${CUMPRIDO[a.diario.cumprido].toLowerCase()}; a turma absorveu: ${ABSORVEU[a.diario.absorveu].toLowerCase()})</li>`; }).join('')}</ul>` : '<p>Nenhuma aula recente precisa ser retomada.</p>'}
+      ${notas.length ? `<p><strong>Pontos das anotações:</strong> ${notas.map(esc).join(' ')}</p>` : ''}
+      <p><strong>Sugestão:</strong> ${retomar.length ? 'reserve os 10 minutos iniciais da próxima aula para revisar os pontos acima com um exercício rápido.' : 'mantenha o ritmo e considere um desafio extra para quem termina antes.'}</p>`;
+  }
+
+  function iaAnaliseFrequencia(turmaId) {
+    const t = turma(turmaId);
+    const aulas = aulasOrdenadas().filter(a => a.turmaId === turmaId && Object.keys(a.frequencia).length);
+    if (!aulas.length) return `<p>Ainda não há chamadas registradas para ${esc(nomeTurma(t))}.</p>`;
+    let pres = 0, total = 0;
+    const faltas = t.alunos.map(al => {
+      const f = aulas.filter(a => a.frequencia[al.id] === 'F').length;
+      aulas.forEach(a => { if (a.frequencia[al.id]) { total++; if (a.frequencia[al.id] === 'P') pres++; } });
+      return { al, f, taxa: f / aulas.length };
+    }).filter(x => x.f > 0).sort((a, b) => b.f - a.f);
+    const atencao = faltas.filter(x => x.taxa >= 0.25);
+    return `<p><strong>Presença média de ${Math.round(100 * pres / total)}%</strong> em ${aulas.length} aulas com chamada (${dataCurta(aulas[0].data)} a ${dataCurta(aulas[aulas.length - 1].data)}).</p>
+      ${faltas.length ? `<p><strong>Alunos com mais faltas:</strong></p><ul>${faltas.slice(0, 5).map(x => `<li>${esc(x.al.nome)}: ${x.f} falta(s) (${Math.round(100 * x.taxa)}% das aulas)</li>`).join('')}</ul>` : '<p>Nenhuma falta registrada.</p>'}
+      <p><strong>Sugestão:</strong> ${atencao.length ? `${atencao.length} aluno(s) passaram de 25% de faltas, limite de frequência mínima. Vale conversar com cada um e avisar a coordenação.` : 'nenhum aluno está perto do limite de 25% de faltas. Continue acompanhando.'}</p>`;
+  }
+
+  function abrirAssistente(acao, contexto = {}) {
+    const dlg = document.getElementById('ia');
+    const corpo = document.getElementById('ia-corpo');
+    const turmaPadrao = contexto.turmaId || db.turmas[0].id;
+    const menu = () => {
+      corpo.innerHTML = `<p class="meta">Escolha o que o assistente deve fazer.</p>
+        <ul class="ia-lista">${IA_ACOES.map(x => `<li><button type="button" class="ia-acao" data-acao="${x.id}" ${x.breve ? 'aria-describedby="ia-breve"' : ''}>
+          <strong>${x.titulo}</strong>${x.breve ? ' <span class="tag breve">Em breve</span>' : ''}<span>${x.desc}</span></button></li>`).join('')}</ul>
+        <p id="ia-breve" class="sr-only">Disponível em breve</p>`;
+      corpo.querySelectorAll('.ia-acao').forEach(b => b.onclick = () => abrir(b.dataset.acao));
+    };
+    const voltar = '<button type="button" class="btn ghost" id="ia-voltar">‹ Outras ações</button>';
+    const seletorTurma = `<label class="campo">Turma <select id="ia-turma">${optsTurma(turmaPadrao)}</select></label>`;
+    async function gerando(saida, fn) {
+      saida.innerHTML = '<p class="ia-gerando" role="status"><span class="ia-pontos" aria-hidden="true"></span> Gerando…</p>';
+      await esperar(900);
+      saida.innerHTML = fn();
+      saida.focus();
+    }
+    function abrir(id) {
+      const a = IA_ACOES.find(x => x.id === id);
+      if (a.breve) {
+        corpo.innerHTML = `${voltar}<h3>${a.titulo}</h3><div class="ia-breve-caixa"><span class="tag breve">Em breve</span><p>${a.desc}</p><p>Esta função do assistente estará disponível em breve.</p></div>`;
+      } else if (id === 'plano') {
+        corpo.innerHTML = `${voltar}<h3>${a.titulo}</h3>
+          <form id="ia-f">${seletorTurma}
+            <label class="campo">Tema da aula <input id="ia-tema" required placeholder="Ex.: laços de repetição em Python" value="${esc(contexto.tema || '')}"></label>
+            <button class="btn" type="submit">Gerar sugestão</button></form>
+          <div id="ia-saida" class="ia-saida" tabindex="-1"></div>`;
+        document.getElementById('ia-f').onsubmit = e => {
+          e.preventDefault();
+          const tema = document.getElementById('ia-tema').value.trim(); const tid = document.getElementById('ia-turma').value;
+          if (!tema) { document.getElementById('ia-tema').focus(); return; }
+          const saida = document.getElementById('ia-saida');
+          gerando(saida, () => {
+            const s = iaRespostaPlano(tema, tid);
+            setTimeout(() => {
+              document.getElementById('ia-usar').onclick = () => {
+                if (contexto.aplicar) { contexto.aplicar(s); dlg.close(); return; }
+                const novo = { id: 'p' + Date.now(), ...s, arquivo: '', pdf: '', slides: [] };
+                db.planos.push(novo);
+                if (salvar()) { dlg.close(); toast('Plano criado a partir da sugestão. Revise e ajuste.'); ir(`#/plano/${novo.id}/editar`); }
+              };
+            });
+            return `<h4>${esc(s.titulo)}</h4><p class="codigos">${s.bncc.join(' · ')}</p>
+              ${CAMPOS.map(([k, r]) => `<p><strong>${r}:</strong> ${esc(s[k])}</p>`).join('')}
+              <button type="button" class="btn" id="ia-usar">${contexto.aplicar ? 'Preencher o plano com esta sugestão' : 'Criar plano com esta sugestão'}</button>`;
+          });
+        };
+      } else {
+        corpo.innerHTML = `${voltar}<h3>${a.titulo}</h3>${seletorTurma}
+          <button class="btn" type="button" id="ia-gerar">${id === 'diario' ? 'Gerar resumo' : 'Analisar'}</button>
+          <div id="ia-saida" class="ia-saida" tabindex="-1"></div>`;
+        document.getElementById('ia-gerar').onclick = () => {
+          const tid = document.getElementById('ia-turma').value;
+          gerando(document.getElementById('ia-saida'), () => id === 'diario' ? iaResumoDiario(tid) : iaAnaliseFrequencia(tid));
+        };
+      }
+      const v = document.getElementById('ia-voltar'); if (v) v.onclick = menu;
+      const foco = corpo.querySelector('input, select, button:not(#ia-voltar)'); if (foco) foco.focus();
+    }
+    if (acao) abrir(acao); else menu();
+    if (!dlg.open) dlg.showModal();
+  }
+  document.getElementById('ia-abrir').addEventListener('click', () => {
+    const { partes, q } = rota();
+    const a = aula(q.get('aula')) || (partes[0] === 'aula' && aula(partes[1]));
+    abrirAssistente(null, { turmaId: a ? a.turmaId : (q.get('turma') || undefined) });
+  });
+  document.getElementById('ia-fechar').addEventListener('click', () => document.getElementById('ia').close());
 
   /* ---------- login (apenas visual: não há autenticação nem senha guardada) ---------- */
   const SESSAO = 'planaula-sessao';

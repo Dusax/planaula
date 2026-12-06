@@ -25,11 +25,16 @@
           <li><a href="#/agenda" data-rota="agenda">Folgas e feriados</a></li>
         </ul>
       </nav>
+      <button type="button" class="btn ia-btn ia-topo" id="ia-abrir" aria-haspopup="dialog"><span aria-hidden="true">✦</span> Assistente</button>
       <span class="usuario">Prof. Rafael Monteiro · Computação</span>
       <button type="button" class="btn ghost sair" id="sair">Sair</button>
     </div>
   </header>
   <main id="conteudo" tabindex="-1"></main>
+  <dialog id="ia" class="ia-painel" aria-labelledby="ia-tit">
+    <div class="ia-cab"><h2 id="ia-tit"><span aria-hidden="true">✦</span> Assistente</h2><button type="button" class="btn ghost" id="ia-fechar">Fechar</button></div>
+    <div id="ia-corpo"></div>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <footer class="rodape">PlanAula · <button type="button" class="link-btn" id="resetar">Restaurar dados iniciais</button></footer>
   <script src="js/feriados.js"></script>
