@@ -1,7 +1,7 @@
-/* PlanAula — protótipo sem backend. Estado salvo no localStorage. */
+/* PlanAula — site estático. Estado salvo no localStorage. */
 (function () {
   'use strict';
-  const CHAVE = 'planaula-v2';
+  const CHAVE = 'planaula-v4';
   const main = document.getElementById('conteudo');
   const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
   const DIAS_CURTOS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -14,13 +14,83 @@
   function carregar() {
     try {
       const s = JSON.parse(localStorage.getItem(CHAVE));
-      if (s && s.versao === 1) return s;
+      if (s && s.versao === 3) return s;
     } catch (e) { /* ignora */ }
     const novo = PlanAulaDados.criar();
     localStorage.setItem(CHAVE, JSON.stringify(novo));
     return novo;
   }
-  function salvar() { localStorage.setItem(CHAVE, JSON.stringify(db)); }
+  function salvar() {
+    try { localStorage.setItem(CHAVE, JSON.stringify(db)); return true; }
+    catch (e) { toast('Sem espaço no navegador para salvar. Tente um arquivo menor ou remova anexos antigos.'); return false; }
+  }
+
+  /* ---------- arquivos anexados (IndexedDB, só neste navegador) ---------- */
+  const IDB = {
+    abrir() {
+      return new Promise((ok, erro) => {
+        const r = indexedDB.open('planaula-arquivos', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('arquivos');
+        r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error);
+      });
+    },
+    async guardar(chave, blob) {
+      const db_ = await IDB.abrir();
+      return new Promise((ok, erro) => { const t = db_.transaction('arquivos', 'readwrite'); t.objectStore('arquivos').put(blob, chave); t.oncomplete = ok; t.onerror = () => erro(t.error); });
+    },
+    async ler(chave) {
+      const db_ = await IDB.abrir();
+      return new Promise((ok, erro) => { const r = db_.transaction('arquivos').objectStore('arquivos').get(chave); r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); });
+    }
+  };
+  async function abrirPdf(p) {
+    if (!p.pdf) return;
+    if (!p.pdf.startsWith('idb:')) { window.open(p.pdf, '_blank', 'noopener'); return; }
+    const blob = await IDB.ler(p.pdf.slice(4));
+    if (!blob) { toast('O arquivo não está mais disponível neste navegador.'); return; }
+    window.open(URL.createObjectURL(blob), '_blank', 'noopener');
+  }
+
+  let pdfjsPromessa = null;
+  function carregarPdfjs() {
+    if (!pdfjsPromessa) {
+      pdfjsPromessa = new Promise((ok, erro) => {
+        const s = document.createElement('script');
+        s.src = 'js/vendor/pdfjs/pdf.min.js';
+        s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'js/vendor/pdfjs/pdf.worker.min.js'; ok(window.pdfjsLib); };
+        s.onerror = () => { pdfjsPromessa = null; erro(new Error('pdf.js')); };
+        document.head.appendChild(s);
+      });
+    }
+    return pdfjsPromessa;
+  }
+  // Renderiza as páginas de um PDF como imagens JPEG (miniaturas reais)
+  async function paginasDoPdf(arquivo, max = 30) {
+    const pdfjs = await carregarPdfjs();
+    const doc = await pdfjs.getDocument({ data: await arquivo.arrayBuffer() }).promise;
+    const out = [];
+    for (let n = 1; n <= Math.min(doc.numPages, max); n++) {
+      const pg = await doc.getPage(n);
+      const v1 = pg.getViewport({ scale: 1 });
+      const vp = pg.getViewport({ scale: 960 / v1.width });
+      const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      out.push(c.toDataURL('image/jpeg', 0.7));
+    }
+    return { paginas: out, total: doc.numPages };
+  }
+  function imagemReduzida(arquivo, largura = 960) {
+    return new Promise((ok, erro) => {
+      const img = new Image(); const url = URL.createObjectURL(arquivo);
+      img.onload = () => {
+        const esc_ = Math.min(1, largura / img.width);
+        const c = document.createElement('canvas'); c.width = img.width * esc_; c.height = img.height * esc_;
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        ok(c.toDataURL('image/jpeg', 0.75));
+      };
+      img.onerror = erro; img.src = url;
+    });
+  }
 
   /* ---------- utilidades ---------- */
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -68,16 +138,47 @@
       db.turmas.map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(nomeTurma(t))}</option>`).join('');
   }
 
+  const F = window.PlanAulaFeriados;
+  const TIPOS_AUSENCIA = { folga: 'Folga', ferias: 'Férias', licenca: 'Licença', recesso: 'Recesso escolar' };
+  const ufAtual = () => db.config.uf;
+  const feriadosDia = di => F.daData(di, ufAtual());
+  const ausenciaDia = di => db.ausencias.find(x => di >= x.inicio && di <= x.fim);
+  function motivoSemAula(a) {
+    const f = feriadosDia(a.data).find(x => F.SEM_AULA.includes(x.tipo));
+    if (f) return `${F.TIPOS[f.tipo]}: ${f.nome}`;
+    const au = ausenciaDia(a.data);
+    if (au) return `${TIPOS_AUSENCIA[au.tipo]}${au.descricao ? `: ${au.descricao}` : ''}`;
+    return null;
+  }
+  const aulasAfetadas = () => aulasOrdenadas().filter(a => a.data >= hojeIso() && !a.diario && motivoSemAula(a));
+
+  // Reorganiza o cronograma: os planos seguem na mesma ordem, pulando as aulas que não vão acontecer.
+  function reorganizar(turmaId, aPartirDe) {
+    const lista = aulasOrdenadas().filter(a => a.turmaId === turmaId && a.data >= aPartirDe && !a.diario);
+    const planos = lista.map(a => a.planoId).filter(Boolean);
+    const validas = lista.filter(a => !motivoSemAula(a));
+    lista.forEach(a => { if (motivoSemAula(a)) a.planoId = null; });
+    validas.forEach((a, i) => { a.planoId = planos[i] || null; });
+    salvar();
+    return Math.max(0, planos.length - validas.length);
+  }
+
+  function marcadoresDia(di, compacto) {
+    const fs = feriadosDia(di); const au = ausenciaDia(di);
+    return fs.map(f => `<span class="marca-dia m-${f.tipo}" title="${esc(F.TIPOS[f.tipo])}">${compacto ? '' : `<span class="sr-only">${esc(F.TIPOS[f.tipo])}: </span>`}${esc(f.nome)}</span>`).join('') +
+      (au ? `<span class="marca-dia m-ausencia" title="${esc(TIPOS_AUSENCIA[au.tipo])}">${esc(TIPOS_AUSENCIA[au.tipo])}${au.descricao && !compacto ? `: ${esc(au.descricao)}` : ''}</span>` : '');
+  }
+
   function chipAula(a, curto) {
-    const t = turma(a.turmaId); const p = plano(a.planoId);
-    return `<a class="chip cor-${t.cor}" href="#/aula/${a.id}">
-      <span class="chip-hora">${a.inicio}</span> <span class="chip-txt">${esc(t.disciplina)} · ${esc(t.nome)}${curto ? '' : `<br><small>${esc(p ? p.titulo : 'Sem plano')}</small>`}</span></a>`;
+    const t = turma(a.turmaId); const p = plano(a.planoId); const motivo = motivoSemAula(a);
+    return `<a class="chip cor-${t.cor} ${motivo ? 'afetada' : ''}" href="#/aula/${a.id}">
+      <span class="chip-hora">${a.inicio}</span> <span class="chip-txt">${curto ? esc(t.nome) : esc(nomeTurma(t))}${motivo ? ' <span class="sr-only">(sem aula, remarcar)</span>' : ''}${curto ? '' : `<br><small>${motivo ? `Remarcar · ${esc(motivo)}` : esc(p ? p.titulo : 'Sem plano')}</small>`}</span></a>`;
   }
 
   /* ---------- calendário ---------- */
   function viewCalendario(q) {
     marcarNav('calendario');
-    const modo = q.get('modo') === 'semana' ? 'semana' : 'mes';
+    const modo = ['semana', 'dia'].includes(q.get('modo')) ? q.get('modo') : 'mes';
     const ref = q.get('data') ? deIso(q.get('data')) : new Date();
     const filtro = q.get('turma') || '';
     const aulas = db.aulas.filter(a => !filtro || a.turmaId === filtro);
@@ -86,6 +187,7 @@
     Object.values(porDia).forEach(l => l.sort((x, y) => x.inicio.localeCompare(y.inicio)));
     const hoje = hojeIso();
     const link = (m, d) => `#/calendario?modo=${m}&data=${iso(d)}${filtro ? `&turma=${filtro}` : ''}`;
+    const NOMES_MODO = { mes: ['Mês anterior', 'Próximo mês'], semana: ['Semana anterior', 'Próxima semana'], dia: ['Dia anterior', 'Próximo dia'] };
 
     let titulo, anterior, proximo, corpo;
     if (modo === 'mes') {
@@ -99,9 +201,12 @@
         const d = new Date(inicioGrade); d.setDate(inicioGrade.getDate() + i);
         const di = iso(d); const lista = porDia[di] || [];
         const fora = d.getMonth() !== ini.getMonth();
+        const fs = feriadosDia(di); const au = ausenciaDia(di);
+        const folga = fs.some(f => F.SEM_AULA.includes(f.tipo));
         if (i % 7 === 0) celulas += '<tr>';
-        celulas += `<td class="${fora ? 'fora' : ''} ${di === hoje ? 'hoje' : ''}">
-          <div class="dia-num"><a href="${link('semana', d)}" aria-label="${dataLonga(di)}${lista.length ? `, ${lista.length} aula(s)` : ''}. Ver semana">${d.getDate()}</a></div>
+        celulas += `<td class="${fora ? 'fora' : ''} ${di === hoje ? 'hoje' : ''} ${folga ? 'dia-feriado' : ''} ${au ? 'dia-ausencia' : ''}">
+          <div class="dia-num"><a href="${link('dia', d)}" aria-label="${dataLonga(di)}${fs.length ? `, ${fs.map(f => f.nome).join(', ')}` : ''}${au ? `, ${TIPOS_AUSENCIA[au.tipo]}` : ''}${lista.length ? `, ${lista.length} aula(s)` : ''}. Ver dia">${d.getDate()}</a></div>
+          <div class="marcas">${marcadoresDia(di, true)}</div>
           ${lista.map(a => chipAula(a, true)).join('')}</td>`;
         if (i % 7 === 6) celulas += '</tr>';
       }
@@ -109,7 +214,7 @@
         <caption class="sr-only">Aulas de ${titulo}</caption>
         <thead><tr>${DIAS_CURTOS.map((d, i) => `<th scope="col"><abbr title="${DIAS[i]}">${d}</abbr></th>`).join('')}</tr></thead>
         <tbody>${celulas}</tbody></table></div>`;
-    } else {
+    } else if (modo === 'semana') {
       const ini = new Date(ref); ini.setDate(ref.getDate() - ref.getDay());
       const fim = new Date(ini); fim.setDate(ini.getDate() + 6);
       titulo = `Semana de ${dataCurta(iso(ini))} a ${dataCurta(iso(fim))} de ${fim.getFullYear()}`;
@@ -119,34 +224,62 @@
       for (let i = 0; i < 7; i++) {
         const d = new Date(ini); d.setDate(ini.getDate() + i);
         const di = iso(d); const lista = porDia[di] || [];
-        cols += `<section class="sem-dia ${di === hoje ? 'hoje' : ''}" aria-labelledby="sd-${i}">
-          <h3 id="sd-${i}">${DIAS_CURTOS[i]} <span>${dataCurta(di)}</span>${di === hoje ? ' <em class="tag">hoje</em>' : ''}</h3>
+        cols += `<section class="sem-dia ${di === hoje ? 'hoje' : ''} ${ausenciaDia(di) ? 'dia-ausencia' : ''}" aria-labelledby="sd-${i}">
+          <h3 id="sd-${i}"><a href="${link('dia', d)}">${DIAS_CURTOS[i]} <span>${dataCurta(di)}</span></a>${di === hoje ? ' <em class="tag">hoje</em>' : ''}</h3>
+          <div class="marcas">${marcadoresDia(di, false)}</div>
           ${lista.length ? lista.map(a => chipAula(a, false)).join('') : '<p class="vazio">Sem aulas</p>'}</section>`;
       }
       corpo = `<div class="cal-semana">${cols}</div>`;
+    } else {
+      const di = iso(ref); const lista = porDia[di] || [];
+      titulo = dataLonga(di)[0].toUpperCase() + dataLonga(di).slice(1);
+      anterior = new Date(ref); anterior.setDate(ref.getDate() - 1);
+      proximo = new Date(ref); proximo.setDate(ref.getDate() + 1);
+      const marcas = marcadoresDia(di, false);
+      corpo = `<div class="cal-dia ${di === hoje ? 'hoje' : ''}">
+        ${marcas ? `<div class="marcas marcas-grandes">${marcas}</div>` : ''}
+        ${lista.length ? `<ol class="agenda-dia">${lista.map(a => {
+          const t = turma(a.turmaId); const p = plano(a.planoId); const motivo = motivoSemAula(a);
+          const pres = Object.values(a.frequencia).length;
+          return `<li class="cartao item-dia cor-${t.cor} ${motivo ? 'afetada' : ''}">
+            <div class="item-hora"><strong>${a.inicio}</strong><span>${a.fim}</span></div>
+            <div class="item-corpo">
+              <p class="sobretitulo"><span class="bolinha cor-${t.cor}" aria-hidden="true"></span>${esc(nomeTurma(t))} · ${esc(t.nivel)}</p>
+              <h2><a href="#/aula/${a.id}">${esc(p ? p.titulo : 'Sem plano vinculado')}</a></h2>
+              ${motivo ? `<p class="alerta-inline">Sem aula neste dia (${esc(motivo)}). Precisa remarcar.</p>` : ''}
+              <div class="acoes">
+                <a class="btn sec" href="#/frequencia?aula=${a.id}">${pres ? 'Frequência registrada' : 'Fazer chamada'}</a>
+                <a class="btn sec" href="#/diario?aula=${a.id}">${a.diario ? 'Ver diário' : 'Preencher diário'}</a>
+              </div>
+            </div></li>`;
+        }).join('')}</ol>` : '<p class="cartao vazio">Nenhuma aula neste dia.</p>'}
+        <p><a class="btn ghost" href="#/agenda?inicio=${di}">+ Cadastrar folga ou férias neste dia</a></p>
+      </div>`;
     }
 
-    const proximas = aulasOrdenadas().filter(a => a.data >= hoje && (!filtro || a.turmaId === filtro)).slice(0, 4);
+    const proximas = aulasOrdenadas().filter(a => a.data >= hoje && (!filtro || a.turmaId === filtro) && !motivoSemAula(a)).slice(0, 4);
+    const afetadas = aulasAfetadas().filter(a => !filtro || a.turmaId === filtro);
 
     render('Calendário', `
       <div class="cab-pagina">
         <h1>Calendário</h1>
         <div class="acoes">
           <div class="segmentado" role="group" aria-label="Visualização">
-            <a href="${link('mes', ref)}" class="${modo === 'mes' ? 'ativo' : ''}" ${modo === 'mes' ? 'aria-current="true"' : ''}>Mês</a>
-            <a href="${link('semana', ref)}" class="${modo === 'semana' ? 'ativo' : ''}" ${modo === 'semana' ? 'aria-current="true"' : ''}>Semana</a>
+            ${[['dia', 'Dia'], ['semana', 'Semana'], ['mes', 'Mês']].map(([m, r]) => `<a href="${link(m, ref)}" class="${modo === m ? 'ativo' : ''}" ${modo === m ? 'aria-current="true"' : ''}>${r}</a>`).join('')}
           </div>
           <label class="campo-inline">Turma
             <select id="filtro-turma">${optsTurma(filtro, true)}</select></label>
         </div>
       </div>
+      ${afetadas.length ? `<div class="alerta" role="status"><strong>${afetadas.length} aula(s) caem em feriado, folga ou férias.</strong> <a href="#/agenda?ver=afetadas">Ver e remarcar</a></div>` : ''}
       <div class="cal-nav">
-        <a class="btn sec" href="${link(modo, anterior)}" aria-label="${modo === 'mes' ? 'Mês anterior' : 'Semana anterior'}">‹ Anterior</a>
+        <a class="btn sec" href="${link(modo, anterior)}" aria-label="${NOMES_MODO[modo][0]}">‹ Anterior</a>
         <h2 class="cal-titulo" aria-live="polite">${titulo}</h2>
-        <a class="btn sec" href="${link(modo, proximo)}" aria-label="${modo === 'mes' ? 'Próximo mês' : 'Próxima semana'}">Próximo ›</a>
+        <a class="btn sec" href="${link(modo, proximo)}" aria-label="${NOMES_MODO[modo][1]}">Próximo ›</a>
         <a class="btn ghost" href="${link(modo, new Date())}">Hoje</a>
       </div>
       ${corpo}
+      <p class="legenda" aria-hidden="true"><span class="marca-dia m-nacional">Feriado nacional</span><span class="marca-dia m-estadual">Feriado estadual (${ufAtual()})</span><span class="marca-dia m-escolar">Feriado escolar</span><span class="marca-dia m-facultativo">Ponto facultativo</span><span class="marca-dia m-comemorativa">Data comemorativa</span><span class="marca-dia m-ausencia">Folga ou férias</span> <a href="#/agenda">Alterar estado</a></p>
       <section class="cartao" aria-labelledby="prox-tit">
         <h2 id="prox-tit">Próximas aulas</h2>
         ${proximas.length ? `<ul class="lista-aulas">${proximas.map(a => {
@@ -162,6 +295,34 @@
   }
 
   /* ---------- aula ---------- */
+  function formRemarcar(a) {
+    return `<form class="form-remarcar" data-aula="${a.id}">
+      <label class="campo-inline">Nova data <input type="date" name="data" required value="${a.data}"></label>
+      <label class="campo-inline">Início <input type="time" name="inicio" required value="${a.inicio}"></label>
+      <label class="campo-inline">Fim <input type="time" name="fim" required value="${a.fim}"></label>
+      <button class="btn" type="submit">Remarcar</button>
+    </form>`;
+  }
+  function ligarRemarcar(depois) {
+    main.querySelectorAll('.form-remarcar').forEach(f => f.addEventListener('submit', e => {
+      e.preventDefault();
+      const a = aula(f.dataset.aula);
+      if (!a.remarcadaDe) a.remarcadaDe = a.data;
+      a.data = f.data.value; a.inicio = f.inicio.value; a.fim = f.fim.value;
+      salvar();
+      const m = motivoSemAula(a);
+      toast(m ? `Aula remarcada, mas a nova data também cai em: ${m}.` : `Aula remarcada para ${dataLonga(a.data)}, ${a.inicio}.`);
+      depois(a);
+    }));
+  }
+  function ligarReorganizar(depois) {
+    main.querySelectorAll('.btn-reorg').forEach(b => b.addEventListener('click', () => {
+      const sobra = reorganizar(b.dataset.turma, b.dataset.data);
+      toast(sobra ? `Cronograma reorganizado. ${sobra} plano(s) ficaram para depois do período no calendário.` : 'Cronograma reorganizado: os planos seguem na ordem, pulando os dias sem aula.');
+      depois();
+    }));
+  }
+
   function viewAula(id) {
     marcarNav('calendario');
     const a = aula(id);
@@ -169,18 +330,25 @@
     const t = turma(a.turmaId); const p = plano(a.planoId);
     const pres = t.alunos.filter(al => a.frequencia[al.id] === 'P').length;
     const faltas = t.alunos.filter(al => a.frequencia[al.id] === 'F').length;
+    const motivo = motivoSemAula(a);
     render('Aula', `
-      <nav aria-label="Trilha" class="trilha"><a href="#/calendario?data=${a.data}">Calendário</a> › Aula</nav>
+      <nav aria-label="Trilha" class="trilha"><a href="#/calendario?modo=dia&data=${a.data}">Calendário</a> › Aula</nav>
       <div class="cab-pagina"><div>
         <p class="sobretitulo"><span class="bolinha cor-${t.cor}" aria-hidden="true"></span>${esc(nomeTurma(t))} · ${esc(t.nivel)}</p>
         <h1>${dataLonga(a.data)}</h1>
-        <p class="meta">${a.inicio} às ${a.fim}</p></div>
+        <p class="meta">${a.inicio} às ${a.fim}${a.remarcadaDe ? ` · remarcada (era ${dataCurta(a.remarcadaDe)})` : ''}</p></div>
       </div>
+      ${motivo ? `<section class="alerta" aria-labelledby="al-tit">
+        <h2 id="al-tit">Esta aula cai em dia sem aula</h2>
+        <p>${esc(motivo)}. Remarque a aula ou reorganize o cronograma da turma: os planos seguintes avançam para as próximas aulas válidas.</p>
+        ${formRemarcar(a)}
+        <button class="btn sec btn-reorg" type="button" data-turma="${t.id}" data-data="${a.data}">Reorganizar cronograma da turma a partir daqui</button>
+      </section>` : `<details class="cartao"><summary>Remarcar esta aula</summary>${formRemarcar(a)}</details>`}
       <div class="grade-2">
         <section class="cartao" aria-labelledby="ap">
           <h2 id="ap">Plano de aula</h2>
           <label class="campo">Plano vinculado
-            <select id="sel-plano">
+            <select id="sel-plano"><option value="">Sem plano</option>
               ${db.planos.filter(x => x.turmaId === t.id).map(x => `<option value="${x.id}" ${x.id === a.planoId ? 'selected' : ''}>${esc(x.titulo)}</option>`).join('')}
             </select></label>
           ${p ? `<p><strong>Objetivo:</strong> ${esc(p.objetivo)}</p>
@@ -200,8 +368,95 @@
         </section>
       </div>`);
     document.getElementById('sel-plano').addEventListener('change', e => {
-      a.planoId = e.target.value; salvar(); toast('Plano da aula atualizado.'); viewAula(id);
+      a.planoId = e.target.value || null; salvar(); toast('Plano da aula atualizado.'); viewAula(id);
     });
+    ligarRemarcar(x => viewAula(x.id));
+    ligarReorganizar(() => viewAula(id));
+  }
+
+  /* ---------- folgas, férias e feriados ---------- */
+  function viewAgenda(q) {
+    marcarNav('agenda');
+    const hoje = hojeIso();
+    const ano = Number(q.get('ano')) || new Date().getFullYear();
+    const inicio = q.get('inicio') || '';
+    const ausencias = [...db.ausencias].sort((x, y) => x.inicio.localeCompare(y.inicio));
+    const afetadas = aulasAfetadas();
+    const feriados = F.doAno(ano, ufAtual());
+    const turmasAfetadas = [...new Set(afetadas.map(a => a.turmaId))];
+    render('Folgas e feriados', `
+      <div class="cab-pagina"><h1>Folgas, férias e feriados</h1></div>
+      <div class="grade-2">
+        <form id="f-ausencia" class="cartao" aria-labelledby="fa-tit">
+          <h2 id="fa-tit">Cadastrar folga ou férias</h2>
+          <label class="campo">Tipo <select name="tipo">${Object.entries(TIPOS_AUSENCIA).map(([k, r]) => `<option value="${k}">${r}</option>`).join('')}</select></label>
+          <div class="linha">
+            <label class="campo">Início <input type="date" name="inicio" required value="${inicio}"></label>
+            <label class="campo">Fim <input type="date" name="fim" required value="${inicio}"></label>
+          </div>
+          <label class="campo">Descrição (opcional) <input name="descricao" placeholder="Ex.: consulta médica, férias de julho"></label>
+          <p class="erro" id="erro-aus" role="alert"></p>
+          <button class="btn" type="submit">Adicionar à agenda</button>
+        </form>
+        <section class="cartao" aria-labelledby="la-tit">
+          <h2 id="la-tit">Folgas e férias cadastradas</h2>
+          ${ausencias.length ? `<ul class="lista-ausencias">${ausencias.map(x => {
+            const n = db.aulas.filter(a => a.data >= x.inicio && a.data <= x.fim).length;
+            return `<li><div><strong>${TIPOS_AUSENCIA[x.tipo]}</strong>${x.descricao ? ` · ${esc(x.descricao)}` : ''}<br>
+              <span class="meta">${x.inicio === x.fim ? dataLonga(x.inicio) : `${dataCurta(x.inicio)}/${x.inicio.slice(0, 4)} a ${dataCurta(x.fim)}/${x.fim.slice(0, 4)}`} · ${n} aula(s) no período</span></div>
+              <button class="btn ghost rem-aus" type="button" data-id="${x.id}" aria-label="Remover ${TIPOS_AUSENCIA[x.tipo]} de ${dataCurta(x.inicio)}">Remover</button></li>`;
+          }).join('')}</ul>` : '<p>Nenhuma folga ou férias cadastrada.</p>'}
+        </section>
+      </div>
+
+      <section class="cartao" id="afetadas" aria-labelledby="af-tit">
+        <h2 id="af-tit">Aulas para remarcar</h2>
+        ${afetadas.length ? `<p>Estas aulas futuras caem em feriado, folga ou férias. Remarque cada uma ou reorganize o cronograma da turma, e os planos avançam para as próximas aulas válidas.</p>
+          <div class="acoes">${turmasAfetadas.map(tid => `<button class="btn sec btn-reorg" type="button" data-turma="${tid}" data-data="${hoje}">Reorganizar ${esc(turma(tid).nome)}</button>`).join('')}</div>
+          <ul class="lista-afetadas">${afetadas.map(a => {
+            const t = turma(a.turmaId);
+            return `<li><div><span class="bolinha cor-${t.cor}" aria-hidden="true"></span> <a href="#/aula/${a.id}"><strong>${dataLonga(a.data)}, ${a.inicio}</strong></a> · ${esc(nomeTurma(t))}<br>
+              <span class="meta">${esc(motivoSemAula(a))}</span></div>
+              <details><summary>Remarcar</summary>${formRemarcar(a)}</details></li>`;
+          }).join('')}</ul>` : '<p>Nenhuma aula futura cai em feriado, folga ou férias.</p>'}
+      </section>
+
+      <section class="cartao" aria-labelledby="fer-tit">
+        <div class="cab-pagina"><h2 id="fer-tit">Feriados de ${ano}</h2>
+          <div class="acoes">
+            <label class="campo-inline">Estado <select id="sel-uf">${Object.entries(F.UFS).map(([s, n]) => `<option value="${s}" ${s === ufAtual() ? 'selected' : ''}>${n} (${s})</option>`).join('')}</select></label>
+            <a class="btn ghost" href="#/agenda?ano=${ano - 1}" aria-label="Ano anterior">‹ ${ano - 1}</a>
+            <a class="btn ghost" href="#/agenda?ano=${ano + 1}" aria-label="Próximo ano">${ano + 1} ›</a>
+          </div></div>
+        <p class="dica">Feriados nacionais e datas da educação aparecem sempre. Os estaduais seguem o estado escolhido, que fica salvo. Feriados nacionais, estaduais e escolares contam como dia sem aula; pontos facultativos e datas comemorativas só aparecem no calendário.</p>
+        <table class="tabela-feriados">
+          <caption class="sr-only">Feriados de ${ano} para ${F.UFS[ufAtual()]}</caption>
+          <thead><tr><th scope="col">Data</th><th scope="col">Nome</th><th scope="col">Tipo</th></tr></thead>
+          <tbody>${feriados.map(f => `<tr class="${f.data < hoje ? 'passado' : ''}"><td>${dataCurta(f.data)} <small>${DIAS_CURTOS[deIso(f.data).getDay()]}</small></td><th scope="row">${esc(f.nome)}</th><td><span class="marca-dia m-${f.tipo}">${F.TIPOS[f.tipo]}</span></td></tr>`).join('')}</tbody>
+        </table>
+      </section>`);
+
+    document.getElementById('sel-uf').addEventListener('change', e => {
+      db.config.uf = e.target.value; salvar(); toast(`Feriados estaduais de ${F.UFS[e.target.value]} aplicados.`); viewAgenda(q);
+    });
+    document.getElementById('f-ausencia').addEventListener('submit', e => {
+      e.preventDefault();
+      const f = e.target; const err = document.getElementById('erro-aus');
+      if (!f.inicio.value || !f.fim.value) { err.textContent = 'Informe a data de início e a de fim.'; return; }
+      if (f.fim.value < f.inicio.value) { err.textContent = 'A data de fim precisa ser igual ou depois do início.'; f.fim.focus(); return; }
+      db.ausencias.push({ id: 'aus' + Date.now(), tipo: f.tipo.value, inicio: f.inicio.value, fim: f.fim.value, descricao: f.descricao.value.trim() });
+      salvar();
+      const n = db.aulas.filter(a => a.data >= f.inicio.value && a.data <= f.fim.value && !a.diario).length;
+      toast(n ? `${TIPOS_AUSENCIA[f.tipo.value]} cadastrada. ${n} aula(s) no período ficaram para remarcar.` : `${TIPOS_AUSENCIA[f.tipo.value]} cadastrada.`);
+      ir('#/agenda');
+      viewAgenda(new URLSearchParams());
+    });
+    main.querySelectorAll('.rem-aus').forEach(b => b.addEventListener('click', () => {
+      db.ausencias = db.ausencias.filter(x => x.id !== b.dataset.id); salvar(); toast('Removida da agenda.'); viewAgenda(q);
+    }));
+    ligarRemarcar(() => viewAgenda(q));
+    ligarReorganizar(() => viewAgenda(q));
+    if (q.get('ver') === 'afetadas') { const s = document.getElementById('afetadas'); s.setAttribute('tabindex', '-1'); s.scrollIntoView(); s.focus({ preventScroll: true }); }
   }
 
   /* ---------- planos ---------- */
@@ -209,7 +464,7 @@
     marcarNav('planos');
     const filtro = q.get('turma') || '';
     const busca = (q.get('busca') || '').toLowerCase();
-    const lista = db.planos.filter(p => (!filtro || p.turmaId === filtro) && (!busca || (p.titulo + p.conteudo).toLowerCase().includes(busca)));
+    const lista = db.planos.filter(p => (!filtro || p.turmaId === filtro) && (!busca || (p.titulo + p.conteudo + (p.bncc || []).join(' ')).toLowerCase().includes(busca)));
     render('Planos de aula', `
       <div class="cab-pagina">
         <h1>Planos de aula</h1>
@@ -217,7 +472,7 @@
       </div>
       <form class="filtros" id="f-planos" role="search">
         <label class="campo-inline">Turma <select name="turma">${optsTurma(filtro, true)}</select></label>
-        <label class="campo-inline">Buscar <input type="search" name="busca" value="${esc(q.get('busca') || '')}" placeholder="título ou conteúdo"></label>
+        <label class="campo-inline">Buscar <input type="search" name="busca" value="${esc(q.get('busca') || '')}" placeholder="título, conteúdo ou código BNCC"></label>
         <button class="btn sec" type="submit">Filtrar</button>
       </form>
       <p class="sr-only" aria-live="polite">${lista.length} plano(s) encontrado(s)</p>
@@ -230,6 +485,7 @@
             <p class="sobretitulo"><span class="bolinha cor-${t.cor}" aria-hidden="true"></span>${esc(nomeTurma(t))}</p>
             <h2><a href="#/plano/${p.id}">${esc(p.titulo)}</a></h2>
             <p class="meta">${p.duracao} min · ${p.slides.length} slides · usado em ${usos} aula(s)</p>
+            ${(p.bncc || []).length ? `<p class="codigos">${p.bncc.join(' · ')}</p>` : ''}
           </li>`;
         }).join('') || '<li><p>Nenhum plano encontrado.</p></li>'}
       </ul>`);
@@ -264,11 +520,13 @@
       </div>
       <div class="grade-plano">
         <div>
+          ${(p.bncc || []).length ? `<section class="cartao campo-plano"><h2>Habilidades da BNCC</h2><ul class="lista-bncc">${p.bncc.map(c => `<li><strong>${c}</strong> ${esc(PlanAulaDados.BNCC[c] || '')}</li>`).join('')}</ul></section>` : ''}
           ${CAMPOS.map(([k, r]) => `<section class="cartao campo-plano"><h2>${r}</h2><p>${esc(p[k]) || '<em>Não preenchido.</em>'}</p></section>`).join('')}
         </div>
         <aside>
           <section class="cartao" aria-labelledby="sl">
             <h2 id="sl">Slides anexados</h2>
+            ${p.pdf ? `<p class="acoes"><button type="button" class="btn sec" id="abrir-pdf">Abrir apresentação (PDF)</button>${p.pdf.startsWith('idb:') ? '' : `<a class="btn ghost" href="${p.pdf}" download>Baixar</a>`}</p>` : ''}
             ${p.arquivo ? `<p class="meta">Arquivo: ${esc(p.arquivo)}</p>` : ''}
             ${p.slides.length ? `<ul class="miniaturas">${p.slides.map((s, i) => `<li><button type="button" class="mini" data-i="${i}" aria-label="Ampliar slide ${i + 1}: ${esc(s.titulo)}">
               <img src="${s.src}" alt=""><span>${i + 1}. ${esc(s.titulo)}</span></button></li>`).join('')}</ul>` : '<p>Nenhum slide anexado.</p>'}
@@ -285,11 +543,12 @@
         <div class="visor-nav"><button type="button" class="btn sec" id="visor-ant">‹ Anterior</button><button type="button" class="btn sec" id="visor-prox">Próximo ›</button></div>
       </dialog>`);
 
+    const bPdf = document.getElementById('abrir-pdf'); if (bPdf) bPdf.onclick = () => abrirPdf(p);
     const visor = document.getElementById('visor'); let atual = 0;
     const mostrar = i => {
       atual = (i + p.slides.length) % p.slides.length; const s = p.slides[atual];
       document.getElementById('visor-tit').textContent = `Slide ${atual + 1} de ${p.slides.length}: ${s.titulo}`;
-      const img = document.getElementById('visor-img'); img.src = s.src; img.alt = `Slide ${atual + 1}: ${s.titulo} (imagem de exemplo)`;
+      const img = document.getElementById('visor-img'); img.src = s.src; img.alt = `Slide ${atual + 1}: ${s.titulo}`;
     };
     main.querySelectorAll('.mini').forEach(b => b.addEventListener('click', () => { mostrar(+b.dataset.i); visor.showModal(); }));
     document.getElementById('visor-fechar').onclick = () => visor.close();
@@ -305,7 +564,7 @@
   function viewEditarPlano(id, q) {
     marcarNav('planos');
     const novo = id === 'novo';
-    const base = novo ? { id: 'p' + Date.now(), turmaId: q.get('turma') || db.turmas[0].id, titulo: '', duracao: 50, objetivo: '', conteudo: '', metodologia: '', recursos: '', avaliacao: '', arquivo: '', slides: [] } : plano(id);
+    const base = novo ? { id: 'p' + Date.now(), turmaId: q.get('turma') || db.turmas[0].id, titulo: '', duracao: 50, bncc: [], objetivo: '', conteudo: '', metodologia: '', recursos: '', avaliacao: '', arquivo: '', pdf: '', slides: [] } : plano(id);
     if (!base) return naoEncontrado();
     const p = JSON.parse(JSON.stringify(base));
     render(novo ? 'Novo plano' : 'Editar plano', `
@@ -313,7 +572,7 @@
       <div class="cab-pagina"><h1>${novo ? 'Novo plano de aula' : 'Editar plano de aula'}</h1>
         <button type="button" class="btn ghost discreto" id="sugerir" aria-describedby="sug-desc">Sugerir plano</button>
       </div>
-      <p id="sug-desc" class="dica">Opcional. Preenche os campos vazios com um modelo de exemplo, que você pode editar.</p>
+      <p id="sug-desc" class="dica">Opcional. Preenche os campos vazios com um modelo pronto, que você pode editar.</p>
       <form id="f-plano" class="form-plano" novalidate>
         <div class="linha">
           <label class="campo cresce"><span>Título <span class="obrig" aria-hidden="true">*</span></span>
@@ -322,13 +581,21 @@
           <label class="campo">Turma <select name="turmaId">${optsTurma(p.turmaId)}</select></label>
           <label class="campo curto">Duração (min) <input name="duracao" type="number" min="10" max="300" step="5" value="${p.duracao}"></label>
         </div>
+        <details class="campo bncc-sel">
+          <summary>Habilidades da BNCC (<span id="n-bncc">${(p.bncc || []).length}</span> selecionadas)</summary>
+          <fieldset><legend class="sr-only">Habilidades de Computação do Ensino Médio</legend>
+          ${Object.entries(PlanAulaDados.BNCC).map(([c, txt]) => `<label class="op-bncc"><input type="checkbox" name="bncc" value="${c}" ${(p.bncc || []).includes(c) ? 'checked' : ''}> <span><strong>${c}</strong> ${esc(txt)}</span></label>`).join('')}
+          </fieldset>
+        </details>
         ${CAMPOS.map(([k, r]) => `<label class="campo">${r}<textarea name="${k}" rows="3">${esc(p[k])}</textarea></label>`).join('')}
         <fieldset class="campo anexos">
           <legend>Slides</legend>
-          <p class="dica">No protótipo, qualquer PDF ou imagem anexado vira uma miniatura de exemplo.</p>
+          <p class="dica">Anexe o PDF da apresentação ou imagens dos slides. Cada página vira uma miniatura no plano. Para PowerPoint, exporte como PDF.</p>
           <label class="btn sec arquivo">Anexar arquivo (PDF ou imagens)
             <input type="file" id="arq" accept=".pdf,image/*" multiple class="sr-only"></label>
+          <p class="meta" id="status-anexo" role="status" aria-live="polite"></p>
           <ul class="miniaturas editaveis" id="lista-slides"></ul>
+          <button type="button" class="btn ghost" id="limpar-slides">Remover todos os slides</button>
         </fieldset>
         <div class="acoes-form">
           <button class="btn" type="submit">Salvar plano</button>
@@ -337,6 +604,9 @@
         </div>
       </form>`);
 
+    main.querySelector('.bncc-sel').addEventListener('change', () => {
+      document.getElementById('n-bncc').textContent = main.querySelectorAll('input[name="bncc"]:checked').length;
+    });
     const lista = document.getElementById('lista-slides');
     const desenharSlides = () => {
       lista.innerHTML = p.slides.map((s, i) => `<li><img src="${s.src}" alt=""><span>${i + 1}. ${esc(s.titulo)}</span>
@@ -345,20 +615,32 @@
       lista.querySelectorAll('.mini-rem').forEach(b => b.onclick = () => { p.slides.splice(+b.dataset.i, 1); desenharSlides(); toast('Slide removido.'); });
     };
     desenharSlides();
+    document.getElementById('limpar-slides').onclick = () => { p.slides = []; p.pdf = ''; p.arquivo = ''; desenharSlides(); toast('Slides removidos.'); };
 
-    document.getElementById('arq').addEventListener('change', e => {
-      const files = [...e.target.files];
-      files.forEach((f, k) => {
-        if (f.name.toLowerCase().endsWith('.pdf')) {
-          p.arquivo = f.name;
-          const tema = 1 + Math.floor(Math.random() * 4);
-          for (let i = 1; i <= 4; i++) p.slides.push({ src: PlanAulaDados.slideSrc(tema, i), titulo: `${f.name} p. ${i}` });
-        } else {
-          p.slides.push({ src: PlanAulaDados.slideSrc(1 + ((p.slides.length + k) % 4), 1 + (k % 5)), titulo: f.name });
+    document.getElementById('arq').addEventListener('change', async e => {
+      const files = [...e.target.files]; e.target.value = '';
+      const status = document.getElementById('status-anexo');
+      for (const f of files) {
+        try {
+          if (f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')) {
+            status.textContent = `Lendo ${f.name}…`;
+            const { paginas, total } = await paginasDoPdf(f);
+            const chave = `${p.id}-${Date.now()}`;
+            await IDB.guardar(chave, f);
+            p.pdf = 'idb:' + chave; p.arquivo = f.name;
+            paginas.forEach((src, i) => p.slides.push({ src, titulo: `${f.name}, página ${i + 1}` }));
+            status.textContent = total > paginas.length ? `${f.name}: mostrando as ${paginas.length} primeiras de ${total} páginas.` : `${f.name}: ${total} página(s) anexada(s).`;
+          } else if (f.type.startsWith('image/')) {
+            p.slides.push({ src: await imagemReduzida(f), titulo: f.name });
+            status.textContent = `${f.name} anexada.`;
+          } else {
+            status.textContent = `${f.name}: formato não aceito. Use PDF ou imagem (para PowerPoint, exporte como PDF).`;
+          }
+        } catch (err) {
+          status.textContent = `Não foi possível ler ${f.name}. O arquivo pode estar protegido ou corrompido.`;
         }
-      });
-      desenharSlides(); toast(`${files.length} arquivo(s) anexado(s) com miniaturas de exemplo.`);
-      e.target.value = '';
+      }
+      desenharSlides();
     });
 
     document.getElementById('sugerir').addEventListener('click', () => {
@@ -375,9 +657,12 @@
       }
       ['titulo', 'turmaId', ...CAMPOS.map(c => c[0])].forEach(k => { p[k] = f[k].value.trim(); });
       p.duracao = Number(f.duracao.value) || 50;
+      p.bncc = [...f.querySelectorAll('input[name="bncc"]:checked')].map(x => x.value);
+      const antes = db.planos.slice();
       const i = db.planos.findIndex(x => x.id === p.id);
       if (i >= 0) db.planos[i] = p; else db.planos.push(p);
-      salvar(); toast('Plano salvo.'); ir(`#/plano/${p.id}`);
+      if (!salvar()) { db.planos = antes; return; }
+      if (true) { toast('Plano salvo.'); ir(`#/plano/${p.id}`); }
     });
 
     const ex = document.getElementById('excluir');
@@ -520,17 +805,79 @@
     render('Não encontrado', `<h1>Página não encontrada</h1><p><a href="#/calendario">Voltar ao calendário</a></p>`);
   }
 
+  /* ---------- login (apenas visual: não há autenticação nem senha guardada) ---------- */
+  const SESSAO = 'planaula-sessao';
+  const logado = () => sessionStorage.getItem(SESSAO) === '1';
+  function viewLogin() {
+    document.body.classList.add('sem-sessao');
+    render('Entrar', `
+      <div class="login-wrap">
+        <section class="cartao login" aria-labelledby="login-tit">
+          <div class="login-marca"><span class="marca-logo" aria-hidden="true">PA</span> PlanAula</div>
+          <h1 id="login-tit">Entrar como professor</h1>
+          <p class="meta">Organize cronograma, planos, frequência e diário em um só lugar.</p>
+          <form id="f-login" novalidate>
+            <label class="campo">E-mail institucional
+              <input type="email" name="email" autocomplete="username" required aria-describedby="erro-login" placeholder="nome@escola.edu.br"></label>
+            <label class="campo">Senha
+              <span class="senha-wrap"><input type="password" name="senha" id="senha" autocomplete="current-password" required minlength="6" aria-describedby="erro-login">
+              <button type="button" class="btn ghost" id="ver-senha" aria-pressed="false" aria-controls="senha">Mostrar</button></span></label>
+            <div class="login-linha">
+              <label class="lembrar"><input type="checkbox" name="lembrar"> Manter conectado neste dispositivo</label>
+              <button type="button" class="link-btn" id="esqueci">Esqueci minha senha</button>
+            </div>
+            <p class="erro" id="erro-login" role="alert"></p>
+            <button class="btn largo" type="submit">Entrar</button>
+          </form>
+          <details class="privacidade">
+            <summary>Privacidade e segurança</summary>
+            <p>O acesso é individual e protegido por senha, com conexão criptografada (HTTPS). Os dados de alunos, como frequência, ficam visíveis só para o professor da turma e são tratados conforme a Lei Geral de Proteção de Dados (LGPD), com cuidado especial para menores de idade (art. 14).</p>
+            <p>Você pode pedir a correção ou a exclusão dos seus dados a qualquer momento junto à coordenação da escola.</p>
+          </details>
+        </section>
+      </div>`);
+    const f = document.getElementById('f-login'); const err = document.getElementById('erro-login');
+    document.getElementById('ver-senha').addEventListener('click', e => {
+      const s = document.getElementById('senha'); const ver = s.type === 'password';
+      s.type = ver ? 'text' : 'password'; e.currentTarget.textContent = ver ? 'Ocultar' : 'Mostrar';
+      e.currentTarget.setAttribute('aria-pressed', String(ver));
+    });
+    document.getElementById('esqueci').addEventListener('click', () => {
+      const email = f.email.value.trim();
+      toast(email ? `Se ${email} estiver cadastrado, enviaremos um link para criar uma nova senha.` : 'Digite seu e-mail para receber o link de nova senha.');
+      if (!email) f.email.focus();
+    });
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      f.email.removeAttribute('aria-invalid'); f.senha.removeAttribute('aria-invalid');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.value.trim())) {
+        err.textContent = 'Informe um e-mail válido.'; f.email.setAttribute('aria-invalid', 'true'); f.email.focus(); return;
+      }
+      if (f.senha.value.length < 6) {
+        err.textContent = 'A senha precisa ter pelo menos 6 caracteres.'; f.senha.setAttribute('aria-invalid', 'true'); f.senha.focus(); return;
+      }
+      f.senha.value = '';
+      sessionStorage.setItem(SESSAO, '1');
+      document.body.classList.remove('sem-sessao');
+      ir('#/calendario');
+    });
+  }
+
   /* ---------- roteador ---------- */
   function rotear() {
     const { partes, q } = rota();
     fecharMenu();
+    if (!logado()) { if (partes[0] !== 'login') return ir('#/login'); return viewLogin(); }
+    document.body.classList.remove('sem-sessao');
     switch (partes[0]) {
+      case 'login': return ir('#/calendario');
       case 'calendario': return viewCalendario(q);
       case 'aula': return viewAula(partes[1]);
       case 'planos': return viewPlanos(q);
       case 'plano': return partes[2] === 'editar' || partes[1] === 'novo' ? viewEditarPlano(partes[1], q) : viewPlano(partes[1]);
       case 'frequencia': return viewFrequencia(q);
       case 'diario': return viewDiario(q);
+      case 'agenda': return viewAgenda(q);
       default: return naoEncontrado();
     }
   }
@@ -544,7 +891,10 @@
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && nav.classList.contains('aberto')) { fecharMenu(); menuBtn.focus(); } });
   document.getElementById('resetar').addEventListener('click', () => {
-    localStorage.removeItem(CHAVE); db = carregar(); toast('Dados de exemplo restaurados.'); rotear();
+    localStorage.removeItem(CHAVE); db = carregar(); toast('Dados restaurados.'); rotear();
+  });
+  document.getElementById('sair').addEventListener('click', () => {
+    sessionStorage.removeItem(SESSAO); toast('Você saiu da sua conta.'); ir('#/login');
   });
   window.addEventListener('hashchange', rotear);
   rotear();
