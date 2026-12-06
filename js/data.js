@@ -1,14 +1,23 @@
 /* Dados iniciais do PlanAula. Nomes de alunos são inventados. */
 (function () {
+  const ESCOLAS = [
+    { id: 'e1', nome: 'Escola Estadual Monte Azul', curto: 'Monte Azul', sigla: 'MA', cor: 'e1' },
+    { id: 'e2', nome: 'Escola de Referência Rio Claro', curto: 'Rio Claro', sigla: 'RC', cor: 'e2' }
+  ];
+
   const TURMAS = [
-    { id: 't1', nome: '1º ano A', disciplina: 'Computação', nivel: 'Ensino Médio', cor: 'azul',
+    { id: 't1', escolaId: 'e1', nome: '1º ano A', disciplina: 'Computação', nivel: 'Ensino Médio', cor: 'azul',
       horarios: [{ dia: 1, inicio: '07:30', fim: '08:20' }, { dia: 3, inicio: '09:10', fim: '10:00' }] },
-    { id: 't2', nome: '1º ano B', disciplina: 'Computação', nivel: 'Ensino Médio', cor: 'laranja',
+    { id: 't2', escolaId: 'e1', nome: '1º ano B', disciplina: 'Computação', nivel: 'Ensino Médio', cor: 'laranja',
       horarios: [{ dia: 1, inicio: '10:20', fim: '11:10' }, { dia: 4, inicio: '07:30', fim: '08:20' }] },
-    { id: 't3', nome: '2º ano A', disciplina: 'Computação', nivel: 'Ensino Médio', cor: 'verde',
+    { id: 't3', escolaId: 'e1', nome: '2º ano A', disciplina: 'Computação', nivel: 'Ensino Médio', cor: 'verde',
       horarios: [{ dia: 2, inicio: '08:20', fim: '09:10' }, { dia: 4, inicio: '10:20', fim: '11:10' }] },
-    { id: 't4', nome: '3º ano A', disciplina: 'Computação', nivel: 'Ensino Médio', cor: 'roxo',
-      horarios: [{ dia: 2, inicio: '13:30', fim: '14:20' }, { dia: 5, inicio: '14:20', fim: '15:10' }] }
+    { id: 't4', escolaId: 'e1', nome: '3º ano A', disciplina: 'Computação', nivel: 'Ensino Médio', cor: 'roxo',
+      horarios: [{ dia: 2, inicio: '13:30', fim: '14:20' }, { dia: 5, inicio: '14:20', fim: '15:10' }] },
+    { id: 't5', escolaId: 'e2', nome: '1º ano A', disciplina: 'Computação', nivel: 'Ensino Médio', cor: 'teal',
+      horarios: [{ dia: 3, inicio: '13:30', fim: '14:20' }, { dia: 5, inicio: '08:20', fim: '09:10' }] },
+    { id: 't6', escolaId: 'e2', nome: '2º ano B', disciplina: 'Computação', nivel: 'Ensino Médio', cor: 'rosa',
+      horarios: [{ dia: 1, inicio: '15:10', fim: '16:00' }, { dia: 3, inicio: '15:10', fim: '16:00' }] }
   ];
 
   // Habilidades de Computação para o Ensino Médio (Complemento à BNCC, Parecer CNE/CEB nº 2/2022). Textos resumidos.
@@ -141,6 +150,12 @@
       'ia-limites.pdf')
   ];
 
+  // A mesma aula dada ao mesmo ano em outra escola: cópias dos planos do 1º e do 2º ano da Monte Azul
+  [['p1', 'p10', 't5'], ['p2', 'p11', 't5'], ['p3', 'p12', 't5'], ['p6', 'p13', 't6'], ['p7', 'p14', 't6']].forEach(([orig, id, turmaId]) => {
+    const o = PLANOS.find(p => p.id === orig);
+    PLANOS.push({ ...JSON.parse(JSON.stringify(o)), id, turmaId, copiaDe: orig });
+  });
+
   function iso(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
   function gerarAulas() {
@@ -186,7 +201,7 @@
       const ferias = mais(16);
       const fimFerias = new Date(ferias + 'T00:00'); fimFerias.setDate(fimFerias.getDate() + 13);
       return {
-        versao: 3, config: { uf: 'PE' },
+        versao: 4, config: { uf: 'PE', escola: '' }, escolas: JSON.parse(JSON.stringify(ESCOLAS)),
         ausencias: [
           { id: 'aus1', tipo: 'folga', inicio: folga, fim: folga, descricao: 'Formação de professores' },
           { id: 'aus2', tipo: 'recesso', inicio: ferias, fim: iso(fimFerias), descricao: 'Fim de ano' }

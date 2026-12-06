@@ -1,7 +1,7 @@
 /* PlanAula — site estático. Estado salvo no localStorage. */
 (function () {
   'use strict';
-  const CHAVE = 'planaula-v4';
+  const CHAVE = 'planaula-v5';
   const main = document.getElementById('conteudo');
   const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
   const DIAS_CURTOS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -14,7 +14,7 @@
   function carregar() {
     try {
       const s = JSON.parse(localStorage.getItem(CHAVE));
-      if (s && s.versao === 3) return s;
+      if (s && s.versao === 4) return s;
     } catch (e) { /* ignora */ }
     const novo = PlanAulaDados.criar();
     localStorage.setItem(CHAVE, JSON.stringify(novo));
@@ -102,7 +102,12 @@
   const turma = id => db.turmas.find(t => t.id === id);
   const plano = id => db.planos.find(p => p.id === id);
   const aula = id => db.aulas.find(a => a.id === id);
-  const nomeTurma = t => `${t.disciplina} · ${t.nome}`;
+  const escola = id => db.escolas.find(e => e.id === id);
+  const escolaAtual = () => db.config.escola || '';
+  const turmasVis = () => db.turmas.filter(t => !escolaAtual() || t.escolaId === escolaAtual());
+  const turmaVisivel = id => turmasVis().some(t => t.id === id);
+  const nomeTurma = t => `${t.disciplina} · ${t.nome} · ${escola(t.escolaId).curto}`;
+  const tagEscola = t => { const e = escola(t.escolaId); return `<span class="esc-tag esc-${e.cor}" title="${esc(e.nome)}"><span class="sr-only">${esc(e.nome)}</span><span aria-hidden="true">${esc(e.sigla)}</span></span>`; };
   const aulasOrdenadas = () => [...db.aulas].sort((a, b) => (a.data + a.inicio).localeCompare(b.data + b.inicio));
 
   function toast(msg) {
@@ -133,9 +138,12 @@
     });
   }
 
-  function optsTurma(sel, comTodas) {
+  // Lista de turmas agrupada por escola; por padrão respeita a escola escolhida no topo
+  function optsTurma(sel, comTodas, todasEscolas = false) {
+    const ts = todasEscolas ? db.turmas : turmasVis();
+    const grupos = db.escolas.map(e => [e, ts.filter(t => t.escolaId === e.id)]).filter(([, l]) => l.length);
     return (comTodas ? `<option value="">Todas as turmas</option>` : '') +
-      db.turmas.map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(nomeTurma(t))}</option>`).join('');
+      grupos.map(([e, l]) => `<optgroup label="${esc(e.nome)}">${l.map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(t.disciplina)} · ${esc(t.nome)} · ${esc(e.curto)}</option>`).join('')}</optgroup>`).join('');
   }
 
   const F = window.PlanAulaFeriados;
@@ -172,7 +180,7 @@
   function chipAula(a, curto) {
     const t = turma(a.turmaId); const p = plano(a.planoId); const motivo = motivoSemAula(a);
     return `<a class="chip cor-${t.cor} ${motivo ? 'afetada' : ''}" href="#/aula/${a.id}">
-      <span class="chip-hora">${a.inicio}</span> <span class="chip-txt">${curto ? esc(t.nome) : esc(nomeTurma(t))}${motivo ? ' <span class="sr-only">(sem aula, remarcar)</span>' : ''}${curto ? '' : `<br><small>${motivo ? `Remarcar · ${esc(motivo)}` : esc(p ? p.titulo : 'Sem plano')}</small>`}</span></a>`;
+      <span class="chip-hora">${a.inicio}</span> <span class="chip-txt">${tagEscola(t)} ${esc(t.nome)}${motivo ? ' <span class="sr-only">(sem aula, remarcar)</span>' : ''}${curto ? '' : `<br><small>${motivo ? `Remarcar · ${esc(motivo)}` : esc(p ? p.titulo : 'Sem plano')}</small>`}</span></a>`;
   }
 
   /* ---------- calendário ---------- */
@@ -181,7 +189,7 @@
     const modo = ['semana', 'dia'].includes(q.get('modo')) ? q.get('modo') : 'mes';
     const ref = q.get('data') ? deIso(q.get('data')) : new Date();
     const filtro = q.get('turma') || '';
-    const aulas = db.aulas.filter(a => !filtro || a.turmaId === filtro);
+    const aulas = db.aulas.filter(a => (!filtro || a.turmaId === filtro) && turmaVisivel(a.turmaId));
     const porDia = {};
     aulas.forEach(a => (porDia[a.data] = porDia[a.data] || []).push(a));
     Object.values(porDia).forEach(l => l.sort((x, y) => x.inicio.localeCompare(y.inicio)));
@@ -257,8 +265,8 @@
       </div>`;
     }
 
-    const proximas = aulasOrdenadas().filter(a => a.data >= hoje && (!filtro || a.turmaId === filtro) && !motivoSemAula(a)).slice(0, 4);
-    const afetadas = aulasAfetadas().filter(a => !filtro || a.turmaId === filtro);
+    const proximas = aulasOrdenadas().filter(a => a.data >= hoje && (!filtro || a.turmaId === filtro) && turmaVisivel(a.turmaId) && !motivoSemAula(a)).slice(0, 4);
+    const afetadas = aulasAfetadas().filter(a => (!filtro || a.turmaId === filtro) && turmaVisivel(a.turmaId));
 
     render('Calendário', `
       <div class="cab-pagina">
@@ -279,7 +287,7 @@
         <a class="btn ghost" href="${link(modo, new Date())}">Hoje</a>
       </div>
       ${corpo}
-      <p class="legenda" aria-hidden="true"><span class="marca-dia m-nacional">Feriado nacional</span><span class="marca-dia m-estadual">Feriado estadual (${ufAtual()})</span><span class="marca-dia m-escolar">Feriado escolar</span><span class="marca-dia m-facultativo">Ponto facultativo</span><span class="marca-dia m-comemorativa">Data comemorativa</span><span class="marca-dia m-ausencia">Folga ou férias</span> <a href="#/agenda">Alterar estado</a></p>
+      <p class="legenda" aria-hidden="true"><span class="marca-dia m-nacional">Feriado nacional</span><span class="marca-dia m-estadual">Feriado estadual (${ufAtual()})</span><span class="marca-dia m-escolar">Feriado escolar</span><span class="marca-dia m-facultativo">Ponto facultativo</span><span class="marca-dia m-comemorativa">Data comemorativa</span><span class="marca-dia m-ausencia">Folga ou férias</span> ${db.escolas.map(e => `<span><span class="esc-tag esc-${e.cor}">${esc(e.sigla)}</span> ${esc(e.nome)}</span>`).join(' ')} <a href="#/agenda">Alterar estado</a></p>
       <section class="cartao" aria-labelledby="prox-tit">
         <h2 id="prox-tit">Próximas aulas</h2>
         ${proximas.length ? `<ul class="lista-aulas">${proximas.map(a => {
@@ -381,7 +389,7 @@
     const ano = Number(q.get('ano')) || new Date().getFullYear();
     const inicio = q.get('inicio') || '';
     const ausencias = [...db.ausencias].sort((x, y) => x.inicio.localeCompare(y.inicio));
-    const afetadas = aulasAfetadas();
+    const afetadas = aulasAfetadas().filter(a => turmaVisivel(a.turmaId));
     const feriados = F.doAno(ano, ufAtual());
     const turmasAfetadas = [...new Set(afetadas.map(a => a.turmaId))];
     render('Folgas e feriados', `
@@ -412,7 +420,7 @@
       <section class="cartao" id="afetadas" aria-labelledby="af-tit">
         <h2 id="af-tit">Aulas para remarcar</h2>
         ${afetadas.length ? `<p>Estas aulas futuras caem em feriado, folga ou férias. Remarque cada uma ou reorganize o cronograma da turma, e os planos avançam para as próximas aulas válidas.</p>
-          <div class="acoes">${turmasAfetadas.map(tid => `<button class="btn sec btn-reorg" type="button" data-turma="${tid}" data-data="${hoje}">Reorganizar ${esc(turma(tid).nome)}</button>`).join('')}</div>
+          <div class="acoes">${turmasAfetadas.map(tid => `<button class="btn sec btn-reorg" type="button" data-turma="${tid}" data-data="${hoje}">Reorganizar ${esc(turma(tid).nome)} · ${esc(escola(turma(tid).escolaId).curto)}</button>`).join('')}</div>
           <ul class="lista-afetadas">${afetadas.map(a => {
             const t = turma(a.turmaId);
             return `<li><div><span class="bolinha cor-${t.cor}" aria-hidden="true"></span> <a href="#/aula/${a.id}"><strong>${dataLonga(a.data)}, ${a.inicio}</strong></a> · ${esc(nomeTurma(t))}<br>
@@ -464,7 +472,7 @@
     marcarNav('planos');
     const filtro = q.get('turma') || '';
     const busca = (q.get('busca') || '').toLowerCase();
-    const lista = db.planos.filter(p => (!filtro || p.turmaId === filtro) && (!busca || (p.titulo + p.conteudo + (p.bncc || []).join(' ')).toLowerCase().includes(busca)));
+    const lista = db.planos.filter(p => (!filtro || p.turmaId === filtro) && turmaVisivel(p.turmaId) && (!busca || (p.titulo + p.conteudo + (p.bncc || []).join(' ')).toLowerCase().includes(busca)));
     render('Planos de aula', `
       <div class="cab-pagina">
         <h1>Planos de aula</h1>
@@ -514,10 +522,17 @@
       <div class="cab-pagina"><div>
         <p class="sobretitulo"><span class="bolinha cor-${t.cor}" aria-hidden="true"></span>${esc(nomeTurma(t))} · ${esc(t.nivel)}</p>
         <h1>${esc(p.titulo)}</h1>
-        <p class="meta">Duração: ${p.duracao} minutos</p></div>
+        <p class="meta">Duração: ${p.duracao} minutos${(() => { const irmaos = db.planos.filter(x => x.id !== p.id && (x.copiaDe === p.id || x.id === p.copiaDe || (p.copiaDe && x.copiaDe === p.copiaDe))); return irmaos.length ? ` · também usado em ${irmaos.map(x => `<a href="#/plano/${x.id}">${esc(turma(x.turmaId).nome)} · ${esc(escola(turma(x.turmaId).escolaId).curto)}</a>`).join(', ')}` : ''; })()}</p></div>
         <div class="acoes"><a class="btn" href="#/plano/${p.id}/editar">Editar plano</a>
         <button class="btn sec" type="button" id="duplicar">Duplicar</button></div>
       </div>
+      <details class="cartao copiar"><summary>Copiar este plano para outra turma ou escola</summary>
+        <form id="f-copiar" class="form-remarcar">
+          <label class="campo-inline">Destino <select name="turma">${optsTurma((db.turmas.find(x => x.escolaId !== t.escolaId && x.nome.slice(0, 2) === t.nome.slice(0, 2)) || db.turmas.find(x => x.id !== p.turmaId))?.id || '', false, true).replace(`value="${p.turmaId}"`, `value="${p.turmaId}" disabled`)}</select></label>
+          <label class="lembrar"><input type="checkbox" name="vincular" checked> Usar nas próximas aulas sem plano da turma de destino</label>
+          <button class="btn" type="submit">Copiar plano</button>
+        </form>
+      </details>
       <div class="grade-plano">
         <div>
           ${(p.bncc || []).length ? `<section class="cartao campo-plano"><h2>Habilidades da BNCC</h2><ul class="lista-bncc">${p.bncc.map(c => `<li><strong>${c}</strong> ${esc(PlanAulaDados.BNCC[c] || '')}</li>`).join('')}</ul></section>` : ''}
@@ -555,6 +570,17 @@
     document.getElementById('visor-ant').onclick = () => mostrar(atual - 1);
     document.getElementById('visor-prox').onclick = () => mostrar(atual + 1);
     visor.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') mostrar(atual - 1); if (e.key === 'ArrowRight') mostrar(atual + 1); });
+    document.getElementById('f-copiar').addEventListener('submit', e => {
+      e.preventDefault();
+      const destino = turma(e.target.turma.value);
+      const novo = { ...JSON.parse(JSON.stringify(p)), id: 'p' + Date.now(), turmaId: destino.id, copiaDe: p.id };
+      db.planos.push(novo);
+      let n = 0;
+      if (e.target.vincular.checked) {
+        aulasOrdenadas().filter(a => a.turmaId === destino.id && a.data >= hojeIso() && !a.planoId && !motivoSemAula(a)).slice(0, 1).forEach(a => { a.planoId = novo.id; n++; });
+      }
+      if (salvar()) { toast(`Plano copiado para ${destino.nome} · ${escola(destino.escolaId).curto}${n ? ' e vinculado à próxima aula sem plano' : ''}.`); ir(`#/plano/${novo.id}`); }
+    });
     document.getElementById('duplicar').onclick = () => {
       const novo = JSON.parse(JSON.stringify(p)); novo.id = 'p' + Date.now(); novo.titulo += ' (cópia)';
       db.planos.push(novo); salvar(); toast('Plano duplicado.'); ir(`#/plano/${novo.id}/editar`);
@@ -564,7 +590,7 @@
   function viewEditarPlano(id, q) {
     marcarNav('planos');
     const novo = id === 'novo';
-    const base = novo ? { id: 'p' + Date.now(), turmaId: q.get('turma') || db.turmas[0].id, titulo: '', duracao: 50, bncc: [], objetivo: '', conteudo: '', metodologia: '', recursos: '', avaliacao: '', arquivo: '', pdf: '', slides: [] } : plano(id);
+    const base = novo ? { id: 'p' + Date.now(), turmaId: q.get('turma') || turmasVis()[0].id, titulo: '', duracao: 50, bncc: [], objetivo: '', conteudo: '', metodologia: '', recursos: '', avaliacao: '', arquivo: '', pdf: '', slides: [] } : plano(id);
     if (!base) return naoEncontrado();
     const p = JSON.parse(JSON.stringify(base));
     render(novo ? 'Novo plano' : 'Editar plano', `
@@ -578,7 +604,7 @@
           <label class="campo cresce"><span>Título <span class="obrig" aria-hidden="true">*</span></span>
             <input name="titulo" required aria-required="true" value="${esc(p.titulo)}" aria-describedby="erro-titulo">
             <span class="erro" id="erro-titulo"></span></label>
-          <label class="campo">Turma <select name="turmaId">${optsTurma(p.turmaId)}</select></label>
+          <label class="campo">Escola e turma <select name="turmaId">${optsTurma(p.turmaId, false, true)}</select></label>
           <label class="campo curto">Duração (min) <input name="duracao" type="number" min="10" max="300" step="5" value="${p.duracao}"></label>
         </div>
         <details class="campo bncc-sel">
@@ -684,7 +710,7 @@
 
   /* ---------- seletor de aula (frequência e diário) ---------- */
   function aulaPadrao() {
-    const hoje = hojeIso(); const ord = aulasOrdenadas();
+    const hoje = hojeIso(); const ord = aulasOrdenadas().filter(a => turmaVisivel(a.turmaId));
     return ord.filter(a => a.data <= hoje).pop() || ord[0];
   }
   function seletorAula(a, destino) {
@@ -888,7 +914,7 @@
   function abrirAssistente(acao, contexto = {}) {
     const dlg = document.getElementById('ia');
     const corpo = document.getElementById('ia-corpo');
-    const turmaPadrao = contexto.turmaId || db.turmas[0].id;
+    const turmaPadrao = contexto.turmaId || turmasVis()[0].id;
     const menu = () => {
       corpo.innerHTML = `<p class="meta">Escolha o que o assistente deve fazer.</p>
         <ul class="ia-lista">${IA_ACOES.map(x => `<li><button type="button" class="ia-acao" data-acao="${x.id}" ${x.breve ? 'aria-describedby="ia-breve"' : ''}>
@@ -1045,10 +1071,23 @@
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && nav.classList.contains('aberto')) { fecharMenu(); menuBtn.focus(); } });
   document.getElementById('resetar').addEventListener('click', () => {
-    localStorage.removeItem(CHAVE); db = carregar(); toast('Dados restaurados.'); rotear();
+    localStorage.removeItem(CHAVE); db = carregar(); document.getElementById('sel-escola').value = ''; toast('Dados restaurados.'); rotear();
   });
   document.getElementById('sair').addEventListener('click', () => {
     sessionStorage.removeItem(SESSAO); toast('Você saiu da sua conta.'); ir('#/login');
+  });
+  const selEscola = document.getElementById('sel-escola');
+  selEscola.innerHTML = `<option value="">Todas as escolas</option>` + db.escolas.map(e => `<option value="${e.id}">${esc(e.curto)}</option>`).join('');
+  selEscola.value = escolaAtual();
+  selEscola.addEventListener('change', () => {
+    db.config.escola = selEscola.value; salvar();
+    toast(selEscola.value ? `Mostrando só ${escola(selEscola.value).nome}.` : 'Mostrando todas as escolas.');
+    const { partes, q } = rota();
+    // a turma escolhida pode não existir na nova escola
+    if (q.get('turma') && !turmaVisivel(q.get('turma'))) q.delete('turma');
+    if (q.get('aula') && !turmaVisivel((aula(q.get('aula')) || {}).turmaId)) q.delete('aula');
+    const destino = `#/${partes.join('/')}${q.toString() ? `?${q}` : ''}`;
+    if (location.hash === destino) rotear(); else ir(destino);
   });
   window.addEventListener('hashchange', rotear);
   rotear();
