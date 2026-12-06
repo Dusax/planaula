@@ -1,7 +1,7 @@
 /* PlanAula — site estático. Estado salvo no localStorage. */
 (function () {
   'use strict';
-  const CHAVE = 'planaula-v5';
+  const CHAVE = 'planaula-v6';
   const main = document.getElementById('conteudo');
   const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
   const DIAS_CURTOS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -14,7 +14,7 @@
   function carregar() {
     try {
       const s = JSON.parse(localStorage.getItem(CHAVE));
-      if (s && s.versao === 4) return s;
+      if (s && s.versao === 5) return s;
     } catch (e) { /* ignora */ }
     const novo = PlanAulaDados.criar();
     localStorage.setItem(CHAVE, JSON.stringify(novo));
@@ -150,7 +150,10 @@
   const TIPOS_AUSENCIA = { folga: 'Folga', ferias: 'Férias', licenca: 'Licença', recesso: 'Recesso escolar' };
   const ufAtual = () => db.config.uf;
   const feriadosDia = di => F.daData(di, ufAtual());
-  const ausenciaDia = di => db.ausencias.find(x => di >= x.inicio && di <= x.fim);
+  // Férias escolares fixas: janeiro e julho inteiros, todo ano
+  const MESES_FERIAS = ['01', '07'];
+  const feriasEscolares = di => MESES_FERIAS.includes(di.slice(5, 7)) ? { id: 'ferias-' + di.slice(0, 7), tipo: 'ferias', descricao: 'Férias escolares', fixa: true } : null;
+  const ausenciaDia = di => db.ausencias.find(x => di >= x.inicio && di <= x.fim) || feriasEscolares(di);
   function motivoSemAula(a) {
     const f = feriadosDia(a.data).find(x => F.SEM_AULA.includes(x.tipo));
     if (f) return `${F.TIPOS[f.tipo]}: ${f.nome}`;
@@ -408,6 +411,7 @@
         </form>
         <section class="cartao" aria-labelledby="la-tit">
           <h2 id="la-tit">Folgas e férias cadastradas</h2>
+          <p class="fixas"><strong>Férias escolares</strong> · janeiro e julho inteiros, todo ano<br><span class="meta">Sem aulas nesses meses. Aulas que caírem neles entram na lista para remarcar.</span></p>
           ${ausencias.length ? `<ul class="lista-ausencias">${ausencias.map(x => {
             const n = db.aulas.filter(a => a.data >= x.inicio && a.data <= x.fim).length;
             return `<li><div><strong>${TIPOS_AUSENCIA[x.tipo]}</strong>${x.descricao ? ` · ${esc(x.descricao)}` : ''}<br>

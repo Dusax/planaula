@@ -168,6 +168,7 @@
       TURMAS.forEach(t => {
         t.horarios.forEach(h => {
           if (d.getDay() !== h.dia) return;
+          if (d.getMonth() === 0 || d.getMonth() === 6) return; // férias escolares de janeiro e julho
           const planos = PLANOS.filter(p => p.turmaId === t.id);
           contador[t.id] = (contador[t.id] || 0) + 1;
           const plano = planos[Math.floor(contador[t.id] / 2) % planos.length];
@@ -201,7 +202,7 @@
       const ferias = mais(16);
       const fimFerias = new Date(ferias + 'T00:00'); fimFerias.setDate(fimFerias.getDate() + 13);
       return {
-        versao: 4, config: { uf: 'PE', escola: '' }, escolas: JSON.parse(JSON.stringify(ESCOLAS)),
+        versao: 5, config: { uf: 'PE', escola: '' }, escolas: JSON.parse(JSON.stringify(ESCOLAS)),
         ausencias: [
           { id: 'aus1', tipo: 'folga', inicio: folga, fim: folga, descricao: 'Formação de professores' },
           { id: 'aus2', tipo: 'recesso', inicio: ferias, fim: iso(fimFerias), descricao: 'Fim de ano' }

@@ -110,6 +110,7 @@ legend { font-weight: 700; padding: 0; margin-bottom: .4rem; }
 .campo-inline select, .campo-inline input { min-width: 0; max-width: 100%; }
 .nav a { padding: .5rem .65rem; }
 .copiar { margin-bottom: 1rem; }
+.fixas { background: #fffbea; border: 1px solid #f1dfae; border-radius: 8px; padding: .5rem .75rem; margin: 0 0 .5rem; }
 
 /* calendário */
 .segmentado { display: inline-flex; border: 1px solid var(--borda); border-radius: 8px; overflow: hidden; background: var(--superficie); }

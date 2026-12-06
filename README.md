@@ -11,6 +11,7 @@ Projeto da disciplina Desenvolvimento de Software Educacional (UFRPE).
 - **Várias escolas**: o professor pode ter turmas do mesmo ano em escolas diferentes. Um seletor no topo mostra todas as escolas ou só uma; cada aula traz a etiqueta da escola, e um plano pode ser copiado para a turma de outra escola.
 - **Calendário** com visões diária, semanal e mensal, filtro por turma e lista das próximas aulas.
 - **Feriados**: nacionais, pontos facultativos, Dia do Professor (feriado escolar) e datas da educação, mais os feriados estaduais do estado escolhido (padrão: Pernambuco). Datas móveis são calculadas a partir da Páscoa (`js/feriados.js`).
+- **Férias escolares** fixas em janeiro e julho (o mês inteiro, todo ano), sem aulas.
 - **Folgas, férias e recesso** cadastrados na agenda. Aulas que caem nesses dias ou em feriados ficam marcadas para remarcar; dá para remarcar uma aula ou reorganizar o cronograma da turma (os planos avançam para as próximas aulas válidas).
 - **Planos de aula** com objetivo, conteúdo, metodologia, recursos, avaliação, duração e habilidades da BNCC. Cada plano inicial tem uma apresentação real em `slides/` (PDF e imagens das páginas). Também é possível anexar um PDF ou imagens do computador; as páginas são renderizadas no navegador com o pdf.js (`js/vendor/pdfjs`).
 - **Lista de frequência** por aula (presente ou falta), com exportação em CSV (separador `;`, UTF-8) para importar no sistema da rede de ensino.
