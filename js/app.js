@@ -870,8 +870,9 @@
     const t = turma(turmaId);
     const tm = tema[0].toLowerCase() + tema.slice(1);
     const codigos = [...new Set(BNCC_PALAVRAS.filter(([re]) => re.test(tema)).map(([, c]) => c))].slice(0, 2);
-    if (!codigos.length) codigos.push('EM13CO02');
-    return {
+    const semModelo = !codigos.length;
+    if (semModelo) codigos.push('EM13CO02');
+    return { semModelo,
       turmaId, titulo: tema[0].toUpperCase() + tema.slice(1), duracao: 50, bncc: codigos,
       objetivo: `Ao final da aula, a turma do ${t.nome} deverá explicar com as próprias palavras o que é ${tm} e aplicar o conceito em uma situação do cotidiano escolar.`,
       conteudo: `Conceitos centrais de ${tm}; exemplos do dia a dia; vocabulário técnico básico; relação com o que a turma já estudou.`,
@@ -954,12 +955,13 @@
             setTimeout(() => {
               document.getElementById('ia-usar').onclick = () => {
                 if (contexto.aplicar) { contexto.aplicar(s); dlg.close(); return; }
-                const novo = { id: 'p' + Date.now(), ...s, arquivo: '', pdf: '', slides: [] };
+                const { semModelo, ...dados } = s; const novo = { id: 'p' + Date.now(), ...dados, arquivo: '', pdf: '', slides: [] };
                 db.planos.push(novo);
                 if (salvar()) { dlg.close(); toast('Plano criado a partir da sugestão. Revise e ajuste.'); ir(`#/plano/${novo.id}/editar`); }
               };
             });
             return `<h4>${esc(s.titulo)}</h4><p class="codigos">${s.bncc.join(' · ')}</p>
+              ${s.semModelo ? '<p class="meta">Não encontrei uma habilidade da BNCC específica para este tema. Sugeri a EM13CO02 (resolução de problemas); confira e ajuste no plano.</p>' : ''}
               ${CAMPOS.map(([k, r]) => `<p><strong>${r}:</strong> ${esc(s[k])}</p>`).join('')}
               <button type="button" class="btn" id="ia-usar">${contexto.aplicar ? 'Preencher o plano com esta sugestão' : 'Criar plano com esta sugestão'}</button>`;
           });
