@@ -135,7 +135,7 @@ legend { font-weight: 700; padding: 0; margin-bottom: .4rem; }
 .chip-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-semana .chip-txt { white-space: normal; }
 .cal-semana .chip { font-size: .85rem; padding: .4rem .5rem; margin-top: .4rem; }
-.cal-semana { display: grid; grid-template-columns: repeat(7, 1fr); gap: .5rem; margin-bottom: 1rem; }
+.cal-semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .5rem; margin-bottom: 1rem; }
 .sem-dia { background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio); padding: .6rem; min-height: 10rem; }
 .sem-dia.hoje { box-shadow: inset 0 0 0 2px var(--foco); background: #fffbea; }
 .sem-dia h3 span { color: var(--texto-2); font-weight: 500; }
@@ -287,7 +287,7 @@ body.sem-sessao .nav, body.sem-sessao .usuario, body.sem-sessao .menu-btn, body.
 .escola-topo { margin-left: auto; }
 .ia-topo { min-height: 38px; padding: .3rem .8rem; }
 .ia-topo + .usuario { margin-left: 0; }
-.ia-painel { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(460px, 100vw); border-radius: 0; padding: 1rem 1.25rem; overflow-y: auto; }
+.ia-painel { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; height: 100dvh; max-height: 100dvh; width: min(460px, 100vw); border-radius: 0; padding: 1rem 1.25rem; overflow-y: auto; }
 .ia-cab { display: flex; justify-content: space-between; align-items: center; margin-bottom: .5rem; }
 .ia-cab h2 { margin: 0; color: #4c1d95; }
 .ia-lista { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; }
@@ -321,9 +321,18 @@ body.sem-sessao .nav, body.sem-sessao .usuario, body.sem-sessao .menu-btn, body.
   .nav ul { flex-direction: column; }
   .nav a { padding: .75rem; }
   .usuario { display: none; }
-  .ia-topo { margin-left: 0; order: 2; }
-  .escola-topo { order: 4; width: 100%; margin-left: 0; }
-  .escola-topo select { width: 100%; max-width: none; }
+  .topo-inner { gap: .5rem; padding: .5rem .75rem; }
+  .ia-topo { margin-left: auto; order: 2; min-height: 44px; padding: .3rem .7rem; }
+  .menu-btn { order: 3; margin-left: 0; }
+  .nav { order: 4; }
+  .escola-topo { order: 5; width: 100%; margin-left: 0; }
+  .escola-topo select { width: 100%; max-width: none; min-height: 44px; font-size: 1rem; }
+  /* mês no celular: o dia inteiro é a área de toque (abre a visão do dia) */
+  .cal-mes td { position: relative; }
+  .cal-mes .dia-num a::after { content: ""; position: absolute; inset: 0; }
+  .cal-mes .chip { pointer-events: none; }
+  .cal-mes .dia-num a:focus-visible { outline: none; }
+  .cal-mes .dia-num a:focus-visible::after { outline: 3px solid var(--foco); outline-offset: -3px; }
   h1 { font-size: 1.35rem; }
   .cal-mes td { height: 4.2rem; padding: .15rem; }
   .cal-mes .chip { padding: 0; height: .45rem; margin-top: .15rem; border-left-width: 0; background: var(--c); border-radius: 3px; pointer-events: none; }
@@ -371,3 +380,14 @@ form + .dica { margin-top: .75rem; }
 /* feriados passados: texto mais claro sem apagar as etiquetas */
 .tabela-feriados tr.passado { opacity: 1; }
 .tabela-feriados tr.passado th, .tabela-feriados tr.passado td { color: #5b6373; }
+
+/* celular deitado: cabeçalho não fica fixo para não tomar a tela */
+@media (max-height: 500px) { .topo { position: static; } }
+/* telas de toque: alvos com pelo menos 44px */
+@media (pointer: coarse) {
+  .nav a, .lista-diario a, .sair, .link-btn { min-height: 44px; display: inline-flex; align-items: center; }
+  .nav a { display: flex; }
+  .pf label, .miniaturas.editaveis .mini-rem, .escola-topo select, .ia-topo { min-height: 44px; }
+  details > summary { padding: .6rem 0; }
+  .op-bncc { padding: .6rem 0; }
+}
