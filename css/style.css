@@ -326,9 +326,10 @@ body.sem-sessao .nav, body.sem-sessao .usuario, body.sem-sessao .menu-btn, body.
   .escola-topo select { width: 100%; max-width: none; }
   h1 { font-size: 1.35rem; }
   .cal-mes td { height: 4.2rem; padding: .15rem; }
-  .cal-mes .chip { padding: 0; height: .45rem; margin-top: .15rem; border-left-width: 0; background: var(--c); border-radius: 3px; }
+  .cal-mes .chip { padding: 0; height: .45rem; margin-top: .15rem; border-left-width: 0; background: var(--c); border-radius: 3px; pointer-events: none; }
+  .cal-mes td { position: relative; }
+  .cal-mes .dia-num a { position: absolute; inset: 0; padding: .15rem; text-align: left; }
   .cal-mes .chip-hora, .cal-mes .chip-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .cal-mes .dia-num a { min-width: 1.5rem; min-height: 1.6rem; }
   .cal-titulo { order: -1; flex-basis: 100%; text-align: left; margin: 0 0 .25rem; }
   .tabela-freq thead { display: none; }
   .tabela-freq tr { display: grid; grid-template-columns: 2rem 1fr; border-bottom: 1px solid var(--borda); padding: .4rem 0; }

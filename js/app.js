@@ -17,7 +17,7 @@
       if (s && s.versao === 5) return s;
     } catch (e) { /* ignora */ }
     const novo = PlanAulaDados.criar();
-    localStorage.setItem(CHAVE, JSON.stringify(novo));
+    try { localStorage.setItem(CHAVE, JSON.stringify(novo)); } catch (e) { /* sem armazenamento: segue só em memória */ }
     return novo;
   }
   function salvar() {
@@ -46,9 +46,12 @@
   async function abrirPdf(p) {
     if (!p.pdf) return;
     if (!p.pdf.startsWith('idb:')) { window.open(p.pdf, '_blank', 'noopener'); return; }
+    const janela = window.open('', '_blank'); // abre já no clique para não ser bloqueada no celular
     const blob = await IDB.ler(p.pdf.slice(4));
-    if (!blob) { toast('O arquivo não está mais disponível neste navegador.'); return; }
-    window.open(URL.createObjectURL(blob), '_blank', 'noopener');
+    if (!blob) { if (janela) janela.close(); toast('O arquivo não está mais disponível neste navegador.'); return; }
+    const url = URL.createObjectURL(blob);
+    if (janela) { janela.opener = null; janela.location.href = url; } else { location.href = url; }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   let pdfjsPromessa = null;
@@ -65,17 +68,17 @@
     return pdfjsPromessa;
   }
   // Renderiza as páginas de um PDF como imagens JPEG (miniaturas reais)
-  async function paginasDoPdf(arquivo, max = 30) {
+  async function paginasDoPdf(arquivo, max = 20) {
     const pdfjs = await carregarPdfjs();
     const doc = await pdfjs.getDocument({ data: await arquivo.arrayBuffer() }).promise;
     const out = [];
     for (let n = 1; n <= Math.min(doc.numPages, max); n++) {
       const pg = await doc.getPage(n);
       const v1 = pg.getViewport({ scale: 1 });
-      const vp = pg.getViewport({ scale: 960 / v1.width });
+      const vp = pg.getViewport({ scale: 640 / v1.width });
       const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
       await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-      out.push(c.toDataURL('image/jpeg', 0.7));
+      out.push(c.toDataURL('image/jpeg', 0.6));
     }
     return { paginas: out, total: doc.numPages };
   }
@@ -190,7 +193,8 @@
   function viewCalendario(q) {
     marcarNav('calendario');
     const modo = ['semana', 'dia'].includes(q.get('modo')) ? q.get('modo') : 'mes';
-    const ref = q.get('data') ? deIso(q.get('data')) : new Date();
+    const refQ = /^\d{4}-\d{2}-\d{2}$/.test(q.get('data') || '') ? deIso(q.get('data')) : null;
+    const ref = refQ && !isNaN(refQ) ? refQ : new Date();
     const filtro = q.get('turma') || '';
     const aulas = db.aulas.filter(a => (!filtro || a.turmaId === filtro) && turmaVisivel(a.turmaId));
     const porDia = {};
@@ -318,6 +322,11 @@
     main.querySelectorAll('.form-remarcar').forEach(f => f.addEventListener('submit', e => {
       e.preventDefault();
       const a = aula(f.dataset.aula);
+      if (!f.data.value || !f.inicio.value || !f.fim.value) { toast('Preencha data, início e fim.'); return; }
+      if (f.fim.value <= f.inicio.value) { toast('O horário de fim precisa ser depois do início.'); f.fim.focus(); return; }
+      if (f.data.value < hojeIso()) { toast('Escolha uma data a partir de hoje.'); f.data.focus(); return; }
+      const choque = db.aulas.find(x => x.id !== a.id && x.turmaId === a.turmaId && x.data === f.data.value && x.inicio < f.fim.value && f.inicio.value < x.fim);
+      if (choque) { toast(`Essa turma já tem aula das ${choque.inicio} às ${choque.fim} nesse dia.`); return; }
       if (!a.remarcadaDe) a.remarcadaDe = a.data;
       a.data = f.data.value; a.inicio = f.inicio.value; a.fim = f.fim.value;
       salvar();
@@ -329,7 +338,7 @@
   function ligarReorganizar(depois) {
     main.querySelectorAll('.btn-reorg').forEach(b => b.addEventListener('click', () => {
       const sobra = reorganizar(b.dataset.turma, b.dataset.data);
-      toast(sobra ? `Cronograma reorganizado. ${sobra} plano(s) ficaram para depois do período no calendário.` : 'Cronograma reorganizado: os planos seguem na ordem, pulando os dias sem aula.');
+      toast(sobra ? `Cronograma reorganizado. ${sobra} plano(s) ficaram sem aula no período do calendário; vincule-os depois pela tela da aula.` : 'Cronograma reorganizado: os planos seguem na ordem, pulando os dias sem aula.');
       depois();
     }));
   }
@@ -579,15 +588,16 @@
       const destino = turma(e.target.turma.value);
       const novo = { ...JSON.parse(JSON.stringify(p)), id: 'p' + Date.now(), turmaId: destino.id, copiaDe: p.id };
       db.planos.push(novo);
-      let n = 0;
+      let n = 0; let vinculada = null;
       if (e.target.vincular.checked) {
-        aulasOrdenadas().filter(a => a.turmaId === destino.id && a.data >= hojeIso() && !a.planoId && !motivoSemAula(a)).slice(0, 1).forEach(a => { a.planoId = novo.id; n++; });
+        aulasOrdenadas().filter(a => a.turmaId === destino.id && a.data >= hojeIso() && !a.planoId && !motivoSemAula(a)).slice(0, 1).forEach(a => { a.planoId = novo.id; vinculada = a; n++; });
       }
-      if (salvar()) { toast(`Plano copiado para ${destino.nome} · ${escola(destino.escolaId).curto}${n ? ' e vinculado à próxima aula sem plano' : ''}.`); ir(`#/plano/${novo.id}`); }
+      if (!salvar()) { db.planos.pop(); if (vinculada) vinculada.planoId = null; return; }
+      if (true) { toast(`Plano copiado para ${destino.nome} · ${escola(destino.escolaId).curto}${n ? ' e vinculado à próxima aula sem plano' : ''}.`); ir(`#/plano/${novo.id}`); }
     });
     document.getElementById('duplicar').onclick = () => {
       const novo = JSON.parse(JSON.stringify(p)); novo.id = 'p' + Date.now(); novo.titulo += ' (cópia)';
-      db.planos.push(novo); salvar(); toast('Plano duplicado.'); ir(`#/plano/${novo.id}/editar`);
+      db.planos.push(novo); if (!salvar()) { db.planos.pop(); return; } toast('Plano duplicado.'); ir(`#/plano/${novo.id}/editar`);
     };
   }
 
@@ -721,7 +731,7 @@
     const t = turma(a.turmaId);
     const daTurma = aulasOrdenadas().filter(x => x.turmaId === t.id);
     return `<form class="filtros" id="f-sel">
-      <label class="campo-inline">Turma <select name="turma">${optsTurma(t.id)}</select></label>
+      <label class="campo-inline">Turma <select name="turma">${optsTurma(t.id, false, !turmaVisivel(t.id))}</select></label>
       <label class="campo-inline">Aula <select name="aula">${daTurma.map(x => `<option value="${x.id}" ${x.id === a.id ? 'selected' : ''}>${dataCurta(x.data)} (${DIAS_CURTOS[deIso(x.data).getDay()]}) ${x.inicio}</option>`).join('')}</select></label>
     </form>`;
   }
@@ -784,15 +794,16 @@
   }
 
   function exportarCSV(a, t) {
-    const linhas = [['matricula', 'nome', 'turma', 'disciplina', 'data', 'horario', 'situacao']];
+    const e = escola(t.escolaId);
+    const linhas = [['escola', 'matricula', 'nome', 'turma', 'disciplina', 'data', 'horario', 'situacao']];
     t.alunos.forEach(al => {
       const s = a.frequencia[al.id];
-      linhas.push([al.matricula, al.nome, t.nome, t.disciplina, a.data, `${a.inicio}-${a.fim}`, s === 'P' ? 'PRESENTE' : s === 'F' ? 'FALTA' : '']);
+      linhas.push([e.nome, al.matricula, al.nome, t.nome, t.disciplina, a.data, `${a.inicio}-${a.fim}`, s === 'P' ? 'PRESENTE' : s === 'F' ? 'FALTA' : '']);
     });
-    const csv = '﻿' + linhas.map(l => l.map(c => /[;"\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c).join(';')).join('\r\n');
+    const csv = '﻿' + linhas.map(l => l.map(c => { c = /^[=+\-@]/.test(c) ? `'${c}` : c; return /[;"\r\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c; }).join(';')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const el = document.createElement('a');
-    el.href = url; el.download = `frequencia_${t.disciplina}_${t.nome}_${a.data}.csv`.replace(/[^\w.\-]+/g, '-').toLowerCase();
+    el.href = url; el.download = `frequencia_${e.curto}_${t.nome}_${a.data}.csv`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/º/g, 'o').replace(/[^\w.\-]+/g, '-').toLowerCase();
     document.body.appendChild(el); el.click(); el.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast('Arquivo CSV gerado.');
@@ -806,7 +817,7 @@
     const d = a.diario || { cumprido: '', absorveu: '', notas: '' };
     const recentes = aulasOrdenadas().filter(x => x.diario && x.turmaId === t.id).reverse().slice(0, 6);
     const radios = (nome, mapa, val) => Object.entries(mapa).map(([k, r]) =>
-      `<label class="opcao"><input type="radio" name="${nome}" value="${k}" ${val === k ? 'checked' : ''} required> ${r}</label>`).join('');
+      `<label class="opcao"><input type="radio" name="${nome}" value="${k}" ${val === k ? 'checked' : ''}> ${r}</label>`).join('');
     render('Diário de aula', `
       <div class="cab-pagina"><h1>Diário de aula</h1>
         <button class="btn ia-btn" type="button" id="ia-diario"><span aria-hidden="true">✦</span> Resumir com IA</button></div>
@@ -928,7 +939,7 @@
       corpo.querySelectorAll('.ia-acao').forEach(b => b.onclick = () => abrir(b.dataset.acao));
     };
     const voltar = '<button type="button" class="btn ghost" id="ia-voltar">‹ Outras ações</button>';
-    const seletorTurma = `<label class="campo">Turma <select id="ia-turma">${optsTurma(turmaPadrao)}</select></label>`;
+    const seletorTurma = `<label class="campo">Turma <select id="ia-turma">${optsTurma(turmaPadrao, false, !turmaVisivel(turmaPadrao))}</select></label>`;
     async function gerando(saida, fn) {
       saida.innerHTML = '<p class="ia-gerando" role="status"><span class="ia-pontos" aria-hidden="true"></span> Gerando…</p>';
       await esperar(900);
@@ -957,7 +968,8 @@
                 if (contexto.aplicar) { contexto.aplicar(s); dlg.close(); return; }
                 const { semModelo, ...dados } = s; const novo = { id: 'p' + Date.now(), ...dados, arquivo: '', pdf: '', slides: [] };
                 db.planos.push(novo);
-                if (salvar()) { dlg.close(); toast('Plano criado a partir da sugestão. Revise e ajuste.'); ir(`#/plano/${novo.id}/editar`); }
+                if (!salvar()) { db.planos.pop(); return; }
+                if (true) { dlg.close(); toast('Plano criado a partir da sugestão. Revise e ajuste.'); ir(`#/plano/${novo.id}/editar`); }
               };
             });
             return `<h4>${esc(s.titulo)}</h4><p class="codigos">${s.bncc.join(' · ')}</p>
@@ -1077,6 +1089,7 @@
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && nav.classList.contains('aberto')) { fecharMenu(); menuBtn.focus(); } });
   document.getElementById('resetar').addEventListener('click', () => {
+    if (!confirm('Restaurar os dados iniciais? Planos, frequências, diários e folgas cadastrados neste navegador serão apagados.')) return;
     localStorage.removeItem(CHAVE); db = carregar(); document.getElementById('sel-escola').value = ''; toast('Dados restaurados.'); rotear();
   });
   document.getElementById('sair').addEventListener('click', () => {
