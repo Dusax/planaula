@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PlanAula — cronogramas e planos de aula</title>
+  <meta name="description" content="Protótipo do PlanAula: organize cronograma, planos de aula, frequência e diário de classe.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%231d4ed8'/><text x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='Arial' font-weight='bold'>PA</text></svg>">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+  <header class="topo">
+    <div class="topo-inner">
+      <a class="marca" href="#/calendario" aria-label="PlanAula, ir para o calendário">
+        <span class="marca-logo" aria-hidden="true">PA</span> PlanAula
+      </a>
+      <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav-principal">Menu</button>
+      <nav id="nav-principal" class="nav" aria-label="Principal">
+        <ul>
+          <li><a href="#/calendario" data-rota="calendario">Calendário</a></li>
+          <li><a href="#/planos" data-rota="planos">Planos de aula</a></li>
+          <li><a href="#/frequencia" data-rota="frequencia">Frequência</a></li>
+          <li><a href="#/diario" data-rota="diario">Diário de aula</a></li>
+        </ul>
+      </nav>
+      <span class="usuario" title="Professora fictícia do protótipo">Profa. Ana Lima</span>
+    </div>
+  </header>
+  <div class="aviso-prototipo" role="note">Protótipo com dados fictícios. Nada é enviado para servidor; alterações ficam só neste navegador.</div>
+  <main id="conteudo" tabindex="-1"></main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <footer class="rodape">PlanAula · protótipo acadêmico (UFRPE) · <button type="button" class="link-btn" id="resetar">Restaurar dados de exemplo</button></footer>
+  <script src="js/data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
